@@ -317,6 +317,11 @@ class SessionModel(QAbstractListModel):
 
     @Slot(str, result=bool)
     def canSwitch(self, game_id):
+        from PySide6.QtGui import QGuiApplication
+
+        app = QGuiApplication.instance()
+        if app is not None and app.platformName().startswith("wayland"):
+            return False
         _, s = self._row(game_id)
         return bool(s and s.pids and s.state in ("running", "closing", "notresponding"))
 

@@ -50,7 +50,7 @@ Item {
     function rebuild() {
         ready = false
         view.active = false
-        view.active = true
+        view.active = Qt.binding(() => Backend.theme.glassy)
     }
     Timer { id: rebuildSoon; interval: 400; onTriggered: wg.rebuild() }
 
@@ -60,6 +60,8 @@ Item {
     Loader {
         id: view
         anchors.fill: parent
+        active: Backend.theme.glassy
+        onActiveChanged: if (!active) wg.ready = false
         // Hidden while the window is resized (Main.qml covers it), so nothing reads the web
         // engine's picture while it's being resized.
         visible: !Ui.resizing

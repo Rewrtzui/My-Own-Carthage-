@@ -29,9 +29,12 @@ cp THIRD_PARTY_NOTICES.md dist/Carthage/THIRD_PARTY_NOTICES.md
 for lib in libstdc++.so.6 libgcc_s.so.1 libgbm.so.1 libX11.so.6 libX11-xcb.so.1 libXext.so.6 \
     libXrender.so.1 libxcb-glx.so.0 libxcb-randr.so.0 libxcb-render.so.0 libxcb-shm.so.0 \
     libxcb-sync.so.1 libxcb-xfixes.so.0 libxkbcommon.so.0 libfontconfig.so.1 libfreetype.so.6 \
-    libharfbuzz.so.0 libexpat.so.1 libz.so.1 libdbus-1.so.3; do
+    libharfbuzz.so.0 libexpat.so.1 libz.so.1 libdbus-1.so.3 \
+    libglib-2.0.so.0 libgio-2.0.so.0 libgobject-2.0.so.0 libgmodule-2.0.so.0 \
+    libgtk-3.so.0 libgdk-3.so.0 libasound.so.2 libpulse.so.0 libva.so.2 libva-drm.so.2; do
     rm -f "dist/Carthage/_internal/$lib"
 done
+rm -f dist/Carthage/_internal/libpulsecommon-*.so
 # Qt's X11 plugin also needs these xcb helpers, which minimal installs (and the AppImage
 # catalog's test machine) don't have: without them Carthage quits before showing a window.
 # Bundled from the build machine (apt: libxcb-cursor0 libxcb-icccm4 libxcb-util1 libxcb-image0

@@ -6,6 +6,7 @@ fonts. So it looks the same on every distro and desktop. The one desktop setting
 is the animation speed, an accessibility preference.
 """
 
+from functools import lru_cache
 import os
 import subprocess
 import sys
@@ -57,11 +58,25 @@ def _palette(dark):
     return pal
 
 
+@lru_cache(maxsize=1)
 def animation_factor():
-    """The desktop's animation speed (1 = normal, 0 = instant): KDE's setting, or GNOME's
-    "reduce animations" switch, else 1."""
+    """The desktop's animation speed (1 = normal, 0 = instant): KDE's setting, Cinnamon's
+    desktop effects, or GNOME's "reduce animations" switch, else 1. Cached so QML's constant
+    Backend.motion bindings never spawn subprocesses repeatedly on the UI thread."""
     if not IS_LINUX:
         return 1.0
+    if "cinnamon" in os.environ.get("XDG_CURRENT_DESKTOP", "").lower():
+        try:
+            out = subprocess.run(
+                ["gsettings", "get", "org.cinnamon", "desktop-effects"],
+                capture_output=True, text=True, timeout=2,
+            ).stdout.strip()
+            if out == "false":
+                return 0.0
+            if out == "true":
+                return 1.0
+        except (OSError, subprocess.TimeoutExpired):
+            pass
     try:
         out = subprocess.run(
             ["kreadconfig6", "--file", "kdeglobals", "--group", "KDE", "--key", "AnimationDurationFactor"],

@@ -161,9 +161,14 @@ class Keys(QObject):
             if valid:
                 try:
                     secretstore.store(service, LABELS[service], key)
-                except Exception:
-                    ok, msg, valid = False, ("Couldn't save to Windows Credential Manager." if os.name == "nt"
-                                             else "Couldn't save to your keyring. Is it unlocked?"), False
+                except Exception as e:
+                    if os.name == "nt":
+                        msg = "Couldn't save to Windows Credential Manager."
+                    elif "No keyring access" in str(e):
+                        msg = str(e)
+                    else:
+                        msg = "Couldn't save to your keyring. Is it unlocked?"
+                    ok, valid = False, False
             self._set_status(service, "ok" if ok else "error", msg, True if valid else None)
 
         self._run(work)

@@ -215,6 +215,18 @@ class Updater(QObject):
             if not self._launched:
                 return
         elif self._kind == "appimage":
+            if not self._file or not os.access(self._file, os.X_OK):
+                return
+            app = QCoreApplication.instance()
+            server = getattr(app, "_instance_server", None)
+            if server is not None:
+                from PySide6.QtNetwork import QLocalServer
+
+                name = server.serverName()
+                server.close()
+                if name:
+                    QLocalServer.removeServer(name)
+                app._instance_server = None
             try:
                 subprocess.Popen([self._file], start_new_session=True, close_fds=True)
             except OSError:
