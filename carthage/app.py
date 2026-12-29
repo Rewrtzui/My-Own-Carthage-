@@ -105,6 +105,7 @@ def start(argv=None, games=None):
 
     log.setup()
     dev = "--dev" in argv
+    fullscreen = "--fullscreen" in argv
 
     # Tagged as a game, not a notification, so Carthage's sounds get their own volume slider.
     os.environ.setdefault(
@@ -157,6 +158,8 @@ def start(argv=None, games=None):
     if not engine.rootObjects():
         return None
     root = engine.rootObjects()[0]
+    if fullscreen:
+        root.showFullScreen()
     if dev:
         app._dev_watch = _watch_qml(engine, root)  # kept alive with the app
     server = getattr(app, "_instance_server", None)

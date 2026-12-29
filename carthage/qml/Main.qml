@@ -78,6 +78,22 @@ QQC2.ApplicationWindow {
         sequences: [StandardKey.ZoomOut]
         onActivated: Backend.settings.cardWidth = Math.max(Ui.cardMin, Backend.settings.cardWidth - Ui.cardStep)
     }
+    property int _preFullscreenVisibility: Window.Windowed
+    Shortcut {
+        sequences: ["F11"]
+        context: Qt.ApplicationShortcut
+        onActivated: {
+            if (root.visibility === Window.FullScreen) {
+                if (root._preFullscreenVisibility === Window.Maximized)
+                    root.showMaximized()
+                else
+                    root.showNormal()
+            } else {
+                root._preFullscreenVisibility = root.visibility
+                root.showFullScreen()
+            }
+        }
+    }
 
     Loader {
         id: contentLoader
