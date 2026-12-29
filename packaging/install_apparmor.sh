@@ -51,6 +51,19 @@ else
     esac
 fi
 
+escape_apparmor() {
+    printf '%s' "$1" | sed 's/[]\"*?[{}]/\\&/g'
+}
+
+if [ -z "$APP_BIN" ] && [ -n "$WEP_BIN" ]; then
+    cat >&2 <<'EOF'
+Note: only QtWebEngineProcess was found (no standalone Carthage binary, e.g. a Python venv).
+On Ubuntu 24.04+ / Linux Mint 27, Chromium's Zygote also requests userns from the parent Python
+interpreter; granting userns to system python3 globally is intentionally avoided here.
+For Glassy mode with full sandboxing, prefer the AppImage / extracted Linux build (or Plastic mode).
+EOF
+fi
+
 PROFILE=$(
     cat <<'EOF'
 # Allows Carthage's embedded QtWebEngine (Chromium) to keep its user-namespace
@@ -59,10 +72,10 @@ abi <abi/4.0>,
 include <tunables/global>
 EOF
     if [ -n "$APP_BIN" ]; then
-        printf '\nprofile carthage "%s" flags=(unconfined) {\n  userns,\n}\n' "$APP_BIN"
+        printf '\nprofile carthage "%s" flags=(unconfined) {\n  userns,\n}\n' "$(escape_apparmor "$APP_BIN")"
     fi
     if [ -n "$WEP_BIN" ]; then
-        printf '\nprofile carthage-webengine "%s" flags=(unconfined) {\n  userns,\n}\n' "$WEP_BIN"
+        printf '\nprofile carthage-webengine "%s" flags=(unconfined) {\n  userns,\n}\n' "$(escape_apparmor "$WEP_BIN")"
     fi
 )
 

@@ -102,6 +102,7 @@ class Game:
     playtime: int = 0  # minutes
     executable: str = ""  # how to launch it: a URL (steam://, heroic://, lutris:) or a command
     install_dir: str = ""
+    work_dir: str = ""
     cover: str = ""  # a local cover image, if the launcher has one (Lutris)
     developer: str = ""
     publisher: str = ""
@@ -183,7 +184,7 @@ def real_games():
     for g in _read("installed apps", desktop.load):
         games.append(Game(
             game_id=g["id"], title=g["name"], source=g["source"], ext_id=g["short_id"],
-            executable=g["launch"],
+            executable=g["launch"], work_dir=g.get("work_dir", ""),
         ))
     for g in _read("added games", manual.load):
         games.append(Game(

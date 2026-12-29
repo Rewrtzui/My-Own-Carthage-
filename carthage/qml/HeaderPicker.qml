@@ -33,7 +33,7 @@ CDialog {
     FileDialog {
         id: fileDialog
         title: "Choose a header image for " + picker.gameTitle
-        nameFilters: ["Images (*.png *.jpg *.jpeg *.webp *.gif *.bmp *.svg)"]
+        nameFilters: ["Images (*.png *.jpg *.jpeg *.webp *.gif *.bmp)"]
         onAccepted: {
             const path = Backend.localPath(selectedFile)
             Backend.setHeaderImage(picker.gameId, path)

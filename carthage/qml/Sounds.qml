@@ -30,6 +30,7 @@ Item {
         if (!Backend.settings.soundsEnabled || Backend.testSilent) return
         const w = Window.window
         if (!w || w.visibility === Window.Minimized || w.visibility === Window.Hidden) return
+        if (Qt.platform.os === "linux" && !w.active && !Backend.testNoFocus) return
         if (name === "hover") {
             const now = Date.now()
             if (now - lastHover < hoverGap) return

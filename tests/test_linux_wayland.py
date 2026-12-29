@@ -131,6 +131,201 @@ class AppArmorScriptTests(unittest.TestCase):
         finally:
             Path(target).unlink(missing_ok=True)
 
+    def test_escapes_apparmor_glob_chars_and_warns_for_venv(self):
+        with tempfile.TemporaryDirectory(prefix="carthage_[1]_{a}_") as td:
+            wep = Path(td) / "QtWebEngineProcess"
+            wep.write_bytes(b"")
+            os.chmod(wep, 0o755)
+            r = subprocess.run(
+                ["sh", "packaging/install_apparmor.sh", "--print", td],
+                capture_output=True, text=True, check=True,
+            )
+            self.assertIn(r"\[1\]_\{a\}", r.stdout)
+            self.assertIn("QtWebEngineProcess", r.stderr)
+            self.assertIn("userns", r.stderr)
+
+
+class RedTeamLinuxMintFixesTests(unittest.TestCase):
+    def test_child_env_strips_carthage_tags_and_preserves_user_env(self):
+        from carthage import launcher_linux
+
+        fake_env = {
+            "HOME": "/home/test",
+            "APPIMAGE": "/home/test/.local/bin/carthage",
+            "APPDIR": "/tmp/.mount_Cartha123",
+            "OWD": "/home/test",
+            "ARGV0": "carthage",
+            "PIPEWIRE_PROPS": '{ media.role = "Game" application.name = "Carthage" }',
+            "SSL_CERT_FILE": "/tmp/.mount_Cartha123/usr/lib/_internal/certifi/cacert.pem",
+            "CUSTOM_GAME_VAR": "1",
+        }
+        with patch.dict(os.environ, fake_env, clear=True):
+            cleaned = launcher_linux._child_env()
+        for k in ("APPIMAGE", "APPDIR", "OWD", "ARGV0", "PIPEWIRE_PROPS", "SSL_CERT_FILE"):
+            self.assertNotIn(k, cleaned)
+        self.assertEqual(cleaned["CUSTOM_GAME_VAR"], "1")
+
+        # User-defined PIPEWIRE_PROPS and system SSL_CERT_FILE are preserved.
+        user_env = {
+            "PIPEWIRE_PROPS": '{ node.latency = "128/48000" }',
+            "SSL_CERT_FILE": "/etc/ssl/certs/ca-certificates.crt",
+            "APPDIR": "/tmp/.mount_Cartha123",
+        }
+        with patch.dict(os.environ, user_env, clear=True):
+            cleaned = launcher_linux._child_env()
+        self.assertEqual(cleaned["PIPEWIRE_PROPS"], user_env["PIPEWIRE_PROPS"])
+        self.assertEqual(cleaned["SSL_CERT_FILE"], user_env["SSL_CERT_FILE"])
+
+    def test_steam_appinfo_truncated_and_wide_string_guard(self):
+        from carthage.sources import steam, steam_appinfo
+
+        # Truncated 0x05 wide string must raise ValueError instead of looping forever.
+        bad_kv = b"\x05k\x00A\x00B"
+        with self.assertRaises(ValueError):
+            steam_appinfo._parse_kv(bad_kv, 0, None)
+
+        # Truncated appinfo.vdf (struct.error) must not wipe the Steam library.
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "appcache").mkdir()
+            (root / "appcache" / "appinfo.vdf").write_bytes(b"\x29\x44\x56")
+            (root / "steamapps").mkdir()
+            (root / "steamapps" / "appmanifest_420.acf").write_text(
+                '"AppState"\n{\n"appid" "420"\n"name" "Half-Life 2"\n"installdir" "HL2"\n}\n',
+                encoding="utf-8",
+            )
+            games = steam.load(root=root)
+            self.assertEqual(len(games), 1)
+            self.assertEqual(games[0]["name"], "Half-Life 2")
+
+    def test_steam_find_root_prefers_populated_flatpak_over_empty_native(self):
+        from carthage.sources import steam
+
+        with tempfile.TemporaryDirectory() as td:
+            home = Path(td)
+            empty_native = home / ".steam" / "steam"
+            (empty_native / "steamapps").mkdir(parents=True)
+            flatpak = home / ".var" / "app" / "com.valvesoftware.Steam" / ".local" / "share" / "Steam"
+            (flatpak / "steamapps").mkdir(parents=True)
+            (flatpak / "steamapps" / "appmanifest_620.acf").write_text("", encoding="utf-8")
+            with patch.object(Path, "home", return_value=home):
+                self.assertEqual(steam.find_root(), flatpak.resolve())
+
+            # When only the empty native install exists, it is still returned.
+            (flatpak / "steamapps" / "appmanifest_620.acf").unlink()
+            with patch.object(Path, "home", return_value=home):
+                self.assertEqual(steam.find_root(), empty_native.resolve())
+
+    def test_clean_exec_flatpak_id_and_install_matching(self):
+        from carthage import launcher_linux
+        from carthage.library import Game
+
+        self.assertEqual(launcher_linux.clean_exec("game %%f"), "game %f")
+        self.assertEqual(launcher_linux.clean_exec("game %U --fullscreen"), "game  --fullscreen")
+        self.assertEqual(
+            launcher_linux.flatpak_id("flatpak run --branch=stable --arch=x86_64 com.example.Game"),
+            "com.example.Game",
+        )
+        # Unclosed quote must not raise ValueError.
+        self.assertEqual(launcher_linux.flatpak_id('flatpak run "com.example.Broken'), '"com.example.Broken')
+
+        launched = []
+        g = Game("steam_620", "Portal 2", "steam", "620", installed=False)
+        with (
+            patch.object(launcher_linux, "_which", return_value=True),
+            patch.object(launcher_linux, "_detach", side_effect=lambda args, **_k: launched.append(args)),
+        ):
+            self.assertTrue(launcher_linux.install(g))
+        self.assertEqual(launched, [["steam", "steam://install/620"]])
+
+    def test_desktop_filters_and_work_dir(self):
+        from carthage.sources import desktop
+
+        with tempfile.TemporaryDirectory() as td:
+            apps = Path(td) / "applications"
+            work = Path(td) / "gamedir"
+            apps.mkdir()
+            work.mkdir()
+            (apps / "good.desktop").write_text(
+                f"[Desktop Entry]\nType=Application\nName=Good Game\nCategories=Game;\n"
+                f"Exec=/bin/true %u\nPath={work}\nTryExec=/bin/true\n",
+                encoding="utf-8",
+            )
+            (apps / "term.desktop").write_text(
+                "[Desktop Entry]\nType=Application\nName=Term Game\nCategories=Game;\n"
+                "Exec=/bin/true\nTerminal=true\n",
+                encoding="utf-8",
+            )
+            (apps / "dead.desktop").write_text(
+                "[Desktop Entry]\nType=Application\nName=Dead Game\nCategories=Game;\n"
+                "Exec=/bin/true\nTryExec=/nonexistent/bin/carthage-nope\n",
+                encoding="utf-8",
+            )
+            (apps / "hidden.desktop").write_text(
+                "[Desktop Entry]\nType=Application\nName=Hidden Game\nCategories=Game;\n"
+                "Exec=/bin/true\nNoDisplay=True\n",
+                encoding="utf-8",
+            )
+            with patch.object(desktop, "app_dirs", return_value=[apps]):
+                found = desktop.load()
+            self.assertEqual([g["id"] for g in found], ["desktop_good"])
+            self.assertEqual(found[0]["work_dir"], str(work))
+            self.assertNotIn("install_dir", found[0])
+
+    def test_lutris_special_chars_and_heroic_xdg_config(self):
+        import sqlite3
+
+        from carthage.sources import heroic, lutris
+
+        with tempfile.TemporaryDirectory(prefix="xdg_#1_?q_") as td:
+            lutris_dir = Path(td) / "lutris"
+            lutris_dir.mkdir()
+            con = sqlite3.connect(lutris_dir / "pga.db")
+            con.executescript(
+                "CREATE TABLE games (id INTEGER, name TEXT, slug TEXT, runner TEXT, installed INTEGER,"
+                " directory TEXT, lastplayed INTEGER, playtime REAL, installed_at INTEGER);"
+                "CREATE TABLE categories (id INTEGER, name TEXT);"
+                "CREATE TABLE games_categories (game_id INTEGER, category_id INTEGER);"
+                "INSERT INTO games VALUES (1, 'Celeste', 'celeste', 'linux', 1, '/tmp', 0, 1.5, 0);"
+            )
+            con.close()
+            with patch.dict(os.environ, {"XDG_DATA_HOME": td, "XDG_CONFIG_HOME": td}, clear=False):
+                games = lutris.load()
+                self.assertEqual(len(games), 1)
+                self.assertEqual(games[0]["name"], "Celeste")
+                self.assertEqual(heroic.config_dirs()[0], Path(td) / "heroic")
+
+    def test_art_manager_does_not_block_ui_thread_on_keyring(self):
+        import time
+
+        from carthage import art
+        from carthage.library import Game, GameModel
+
+        def slow_key(_name):
+            time.sleep(0.25)
+            return ""
+
+        games = GameModel([Game("g1", "Test Game", "desktop", "1", executable="/bin/true")])
+        mgr = art.ArtManager(games)
+        with patch("carthage.art.keys.get", side_effect=slow_key):
+            t0 = time.monotonic()
+            mgr.searchGames("portal")
+            t1 = time.monotonic()
+            mgr.loadCandidates("g1")
+            t2 = time.monotonic()
+        self.assertLess(t1 - t0, 0.1)
+        self.assertLess(t2 - t1, 0.1)
+
+    def test_instance_socket_name_uses_xdg_runtime_dir_within_bounds(self):
+        from carthage import app as carthage_app
+
+        with tempfile.TemporaryDirectory(prefix="rt_") as td:
+            with patch.dict(os.environ, {"XDG_RUNTIME_DIR": td}, clear=False):
+                self.assertEqual(carthage_app._instance_socket_name(), os.path.join(td, "carthage.sock"))
+        long_rt = "/" + "a" * 110
+        with patch.dict(os.environ, {"XDG_RUNTIME_DIR": long_rt}, clear=False):
+            self.assertTrue(carthage_app._instance_socket_name().startswith("carthage-"))
+
 
 if __name__ == "__main__":
     unittest.main()

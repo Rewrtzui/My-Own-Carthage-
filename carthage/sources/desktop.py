@@ -11,6 +11,7 @@ native apps run their Exec= command (field codes removed) inside a tracked scope
 import configparser
 import hashlib
 import os
+import shutil
 from pathlib import Path
 
 NOT_GAMES = {
@@ -73,7 +74,12 @@ def load():
             cats = set(filter(None, e.get("Categories", "").split(";")))
             if "Game" not in cats or cats & TOOL_CATEGORIES or app_id in NOT_GAMES:
                 continue
-            if e.get("NoDisplay") == "true" or e.get("Hidden") == "true":
+            if e.get("NoDisplay", "").lower() == "true" or e.get("Hidden", "").lower() == "true":
+                continue
+            if e.get("Terminal", "").lower() == "true":
+                continue
+            try_exec = e.get("TryExec", "").strip()
+            if try_exec and not shutil.which(try_exec):
                 continue
             exe = e.get("Exec", "")
             if "steam://" in exe:
@@ -81,11 +87,13 @@ def load():
             fp_id = e.get("X-Flatpak", "")
             from ..launcher import clean_exec
 
+            work_dir = e.get("Path", "").strip()
             games.append({
                 "id": f"desktop_{app_id}",
                 "name": e.get("Name") or app_id,
                 "source": "flatpak" if fp_id else "desktop",
                 "launch": f"flatpak run {fp_id}" if fp_id else clean_exec(exe),
+                "work_dir": work_dir if work_dir and os.path.isdir(work_dir) else "",
                 "desktop_file": str(path),
                 "icon": e.get("Icon", ""),
                 "short_id": hashlib.sha1(app_id.encode()).hexdigest()[:6].upper(),

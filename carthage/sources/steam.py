@@ -12,6 +12,7 @@ On Windows, Steam's folder comes from the registry.
 import json
 import os
 import re
+import struct
 import time
 import urllib.error
 import urllib.request
@@ -73,10 +74,18 @@ def find_root():
         Path.home() / ".local" / "share" / "Steam",
         Path.home() / ".var" / "app" / "com.valvesoftware.Steam" / ".local" / "share" / "Steam",
     ]
+    existing = []
+    seen = set()
     for c in candidates:
         if (c / "steamapps").is_dir():
-            return c.resolve()
-    return None
+            r = c.resolve()
+            if r not in seen:
+                seen.add(r)
+                existing.append(r)
+    for r in existing:
+        if any((r / "steamapps").glob("appmanifest_*.acf")) or (r / "config" / "loginusers.vdf").is_file():
+            return r
+    return existing[0] if existing else None
 
 
 def library_paths(root):
@@ -167,7 +176,7 @@ def load(root=None):
         return []
     try:
         appinfo = read_appinfo(root / "appcache" / "appinfo.vdf")
-    except (OSError, ValueError):
+    except (OSError, ValueError, IndexError, struct.error):
         appinfo = {}
     play = _play_data(root)
 

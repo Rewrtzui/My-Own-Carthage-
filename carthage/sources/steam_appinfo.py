@@ -53,8 +53,10 @@ def _parse_kv(buf, pos, strings):
             pos += 8
         elif t == 0x05:  # wide string (rare)
             end = pos
-            while buf[end : end + 2] != b"\0\0":
+            while end + 2 <= len(buf) and buf[end : end + 2] != b"\0\0":
                 end += 2
+            if end + 2 > len(buf):
+                raise ValueError("unterminated wide string")
             val = buf[pos:end].decode("utf-16-le", "replace")
             pos = end + 2
         else:
@@ -64,10 +66,13 @@ def _parse_kv(buf, pos, strings):
 
 def read_appinfo(path):
     """{appid: {"name": str, "type": str}} for every app in appinfo.vdf."""
-    buf = open(path, "rb").read()
+    with open(path, "rb") as f:
+        buf = f.read()
     magic, _universe = struct.unpack_from("<II", buf, 0)
     if magic == MAGIC_V29:
         (table_off,) = struct.unpack_from("<q", buf, 8)
+        if table_off < 16 or table_off + 4 > len(buf):
+            raise ValueError(f"invalid string table offset {table_off}")
         (count,) = struct.unpack_from("<I", buf, table_off)
         strings, p = [], table_off + 4
         for _ in range(count):

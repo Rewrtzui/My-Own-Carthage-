@@ -136,7 +136,9 @@ CDialog {
                      ? ["Programs and shortcuts (*.exe *.lnk *.url *.bat *.cmd)", "All files (*)"] : []
         onAccepted: {
             const path = Backend.localPath(selectedFile)
-            commandField.text = '"' + path.replace(/"/g, '\\"') + '"'
+            commandField.text = Qt.platform.os === "windows"
+                ? '"' + path.replace(/"/g, '\\"') + '"'
+                : "'" + path.replace(/'/g, "'\\''") + "'"
             if (!nameField.text) {
                 const base = path.split(/[\\/]/).pop().replace(/\.(sh|x86_64|AppImage|exe|bin|lnk|url|bat|cmd)$/i, "")
                 nameField.text = base.replace(/[_-]+/g, " ")

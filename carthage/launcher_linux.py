@@ -25,7 +25,7 @@ from pathlib import Path
 CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "carthage"
 SCOPES_FILE = CACHE / "scopes.json"
 
-_FIELD_CODES = re.compile(r"%[fFuUdDnNickvm]")
+_FIELD_CODES = re.compile(r"%%|%[fFuUdDnNickvm]")
 
 
 def kind_of(executable):
@@ -43,18 +43,43 @@ def steam_appid(executable):
 
 
 def flatpak_id(executable):
-    return executable.split()[2] if len(executable.split()) > 2 else ""
+    try:
+        parts = shlex.split(executable)
+    except ValueError:
+        parts = executable.split()
+    if len(parts) < 3 or parts[0] != "flatpak" or parts[1] != "run":
+        return ""
+    for tok in parts[2:]:
+        if not tok.startswith("-"):
+            return tok
+    return ""
 
 
 def clean_exec(exec_line):
     """A .desktop Exec= value → a runnable command (field codes removed)."""
-    return _FIELD_CODES.sub("", exec_line).replace("%%", "%").strip()
+    return _FIELD_CODES.sub(lambda m: "%" if m.group(0) == "%%" else "", exec_line).strip()
 
 
-def _detach(args):
+def _child_env():
+    """Environment for launched games — strip Carthage's own packaging & PipeWire tags."""
+    env = os.environ.copy()
+    appdir = env.get("APPDIR")
+    for k in ("APPIMAGE", "APPDIR", "OWD", "ARGV0"):
+        env.pop(k, None)
+    if 'application.name = "Carthage"' in env.get("PIPEWIRE_PROPS", ""):
+        env.pop("PIPEWIRE_PROPS", None)
+    ssl = env.get("SSL_CERT_FILE", "")
+    if ssl and appdir and (ssl == appdir or ssl.startswith(appdir.rstrip("/") + "/")):
+        env.pop("SSL_CERT_FILE", None)
+    return env
+
+
+def _detach(args, cwd=None):
+    if not cwd or not os.path.isdir(cwd):
+        cwd = str(Path.home())
     return subprocess.Popen(
         args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-        start_new_session=True, cwd=str(Path.home()),
+        start_new_session=True, cwd=cwd, env=_child_env(),
     )
 
 
@@ -241,14 +266,19 @@ def launch(game):
         _detach(["xdg-open", exe])
         return {"kind": "handoff"}
     if kind == "flatpak":
-        _detach(shlex.split(exe))
+        try:
+            argv = shlex.split(exe)
+        except ValueError:
+            argv = exe.split()
+        _detach(argv)
         return {"kind": "flatpak", "app": flatpak_id(exe)}
+    cwd = getattr(game, "work_dir", "") or None
     if not _which("systemd-run"):  # no systemd (Artix, Void…): follow the process tree instead
-        p = _detach(["sh", "-c", exe])
+        p = _detach(["sh", "-c", exe], cwd=cwd)
         threading.Thread(target=p.wait, daemon=True).start()  # reap it, or it lingers as a zombie
         return {"kind": "proc", "pid": p.pid, "t": time.time()}
     unit = f"carthage-{re.sub(r'[^A-Za-z0-9]', '', game.game_id)[:40]}-{int(time.time())}.scope"
-    _detach(["systemd-run", "--user", "--scope", "--collect", "-q", f"--unit={unit}", "--", "sh", "-c", exe])
+    _detach(["systemd-run", "--user", "--scope", "--collect", "-q", f"--unit={unit}", "--", "sh", "-c", exe], cwd=cwd)
     scopes = _load_scopes()
     scopes[unit] = game.game_id
     _save_scopes(scopes)
@@ -269,7 +299,8 @@ def missing_program(game):
 def install(game):
     """Hand an uninstalled game to its launcher's installer."""
     if game.source == "steam":
-        _detach(["xdg-open", f"steam://install/{game.ext_id}"])
+        url = f"steam://install/{game.ext_id}"
+        _detach(["steam", url] if _which("steam") else ["xdg-open", url])
         return True
     return False
 

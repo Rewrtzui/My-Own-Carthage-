@@ -10,6 +10,13 @@ user needs to know. Newest version first.
 NOTES = {
     # A version's notes can also be Markdown as written: "## Section" headings with "- " items
     # (the GitHub release as is; the window shows one step per section).
+    "0.4.3": [
+        {"kind": "fixed", "text": "Linux X11 / XWayland: bundled missing libxcb-shape.so.0 so the AppImage / Linux build no longer aborts on X11 fallback."},
+        {"kind": "fixed", "text": "Steam: hardened appinfo.vdf parsing against mid-write truncation/loops and prefer populated Flatpak Steam installs over empty native leftovers."},
+        {"kind": "fixed", "text": "Linux launcher: stripped Carthage's PipeWire/AppImage env vars from launched games, fixed %% field-code escaping, Flatpak flag parsing, Steam install launch, and .desktop Path/Terminal/TryExec handling."},
+        {"kind": "fixed", "text": "UI & sources: moved SteamGridDB keyring lookups off the UI thread, fixed ArtManager index/logo concurrency, encoded Lutris SQLite URIs + XDG paths, muted minimized Wayland sounds, and moved the Linux instance socket into XDG_RUNTIME_DIR."},
+        {"kind": "fixed", "text": "Hardened packaging/install_apparmor.sh path escaping and venv guidance."},
+    ],
     "0.4.2": [
         {"kind": "fixed", "text": "Linux Mint 27 / Wayland: cached desktop animation checks (fixes startup/scroll UI stalls) and added Cinnamon desktop-effects support."},
         {"kind": "fixed", "text": "Linux AppImage: direct libsecret-1 keyring support (no libsecret-tools required) and stripped host-coupled GTK3/GLib/Audio/VA-API libs."},

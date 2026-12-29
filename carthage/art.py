@@ -64,6 +64,7 @@ class ArtManager(QObject):
         self._settings = settings  # for user-chosen SteamGridDB matches (sgdbIds)
         self._lock = threading.Lock()
         self._queued = set()
+        self._logo_queued = set()
         self._q = queue.Queue()
         CACHE.mkdir(parents=True, exist_ok=True)
         try:
@@ -80,9 +81,9 @@ class ArtManager(QObject):
 
     def path_for(self, game_id):
         """The cached art file, or None (and fetching is queued if it makes sense)."""
-        entry = self._index.get(game_id)
-        if not isinstance(entry, dict):
-            entry = None
+        with self._lock:
+            entry = self._index.get(game_id)
+            entry = dict(entry) if isinstance(entry, dict) else None
         if entry and entry.get("file"):
             p = CACHE / entry["file"]
             if p.exists():
@@ -104,15 +105,20 @@ class ArtManager(QObject):
         """Queue everything that has no art (or remembered miss) yet, all at once — so fetching
         happens up front instead of trickling in while the user is idle."""
         now = time.time()
-        for gid in game_ids:
-            e = self._index.get(gid)
-            if isinstance(e, dict) and (e.get("file") or now - e.get("t", 0) < MISS_TTL):
-                continue
+        to_request = []
+        with self._lock:
+            for gid in game_ids:
+                e = self._index.get(gid)
+                if isinstance(e, dict) and (e.get("file") or now - e.get("t", 0) < MISS_TTL):
+                    continue
+                to_request.append(gid)
+        for gid in to_request:
             self.request(gid)
 
     @Property(int, notify=progressChanged)
     def pending(self):
-        return len(self._queued)
+        with self._lock:
+            return len(self._queued)
 
     @Slot()
     def retryMissing(self):
@@ -297,9 +303,8 @@ class ArtManager(QObject):
     @Slot(str)
     def searchGames(self, term):
         """Search SteamGridDB for any game, for the picker's search box."""
-        key = keys.get("steamgrid")
-
         def work():
+            key = keys.get("steamgrid")
             data = self._get(key, "search/autocomplete/" + urllib.parse.quote(term)) if key and term.strip() else []
             items = []
             for d in (data or [])[:12]:
@@ -348,43 +353,55 @@ class ArtManager(QObject):
 
     def fetch_logo(self, game_id):
         g = self._library.game(game_id)
-        if g is None or (CACHE / (_safe(game_id) + ".logo.png")).exists():
+        dst = CACHE / (_safe(game_id) + ".logo.png")
+        if g is None or dst.exists():
             return
+        with self._lock:
+            if game_id in self._logo_queued:
+                return
+            self._logo_queued.add(game_id)
 
         def work():
-            img = None
-            if g.source == "steam":
-                try:
-                    img = self._download(STEAM_CDN.format(appid=g.ext_id, name="logo.png"))
-                except (urllib.error.URLError, TimeoutError, OSError, ValueError):
-                    img = None
-            key = keys.get("steamgrid")
-            if img is None and key:
-                ids = self._ids_for(key, g)
-                logos = self._best(self._get(key, f"logos/{ids[0]}/{ids[1]}?types=static&nsfw=false&humor=false") or [], False) if ids else []
-                if logos:
+            try:
+                img = None
+                if g.source == "steam":
                     try:
-                        img = self._download(logos[0]["url"])
+                        img = self._download(STEAM_CDN.format(appid=g.ext_id, name="logo.png"))
                     except (urllib.error.URLError, TimeoutError, OSError, ValueError):
                         img = None
-            if img is not None:
-                img = img.convert("RGBA")
-                bbox = img.getbbox()  # trim transparent margins
-                if bbox:
-                    img = img.crop(bbox)
-                img.thumbnail((800, 300), Image.LANCZOS)
-                img.save(CACHE / (_safe(game_id) + ".logo.png"))
-                self.logoReady.emit(game_id)
+                key = keys.get("steamgrid")
+                if img is None and key:
+                    ids = self._ids_for(key, g)
+                    logos = self._best(self._get(key, f"logos/{ids[0]}/{ids[1]}?types=static&nsfw=false&humor=false") or [], False) if ids else []
+                    if logos:
+                        try:
+                            img = self._download(logos[0]["url"])
+                        except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+                            img = None
+                if img is not None:
+                    img = img.convert("RGBA")
+                    bbox = img.getbbox()  # trim transparent margins
+                    if bbox:
+                        img = img.crop(bbox)
+                    img.thumbnail((800, 300), Image.LANCZOS)
+                    CACHE.mkdir(parents=True, exist_ok=True)
+                    tmp = dst.with_suffix(".tmp.png")
+                    img.save(tmp, "PNG")
+                    os.replace(tmp, dst)
+                    self.logoReady.emit(game_id)
+            finally:
+                with self._lock:
+                    self._logo_queued.discard(game_id)
 
         threading.Thread(target=work, daemon=True).start()
 
     @Slot(str, str)
     def loadCandidates(self, game_id, kind="square"):
         g = self._library.game(game_id)
-        key = keys.get("steamgrid")
         endpoint, dims = self.KINDS.get(kind, self.KINDS["square"])
 
         def work():
+            key = keys.get("steamgrid")
             if g is None or not key:
                 self.choiceFailed.emit(game_id, "Add your SteamGridDB key in Settings → Accounts & Keys to choose art.")
                 return
@@ -406,12 +423,16 @@ class ArtManager(QObject):
     def currentUrl(self, game_id):
         """Where the cartridge's art came from (a SteamGridDB address), or "" if it wasn't one
         image from there (a file, a composite, Steam's own…)."""
-        return (self._index.get(game_id) or {}).get("url", "")
+        with self._lock:
+            e = self._index.get(game_id)
+            return e.get("url", "") if isinstance(e, dict) else ""
 
     @Slot(str, result="QVariantMap")
     def cropInfo(self, game_id):
         """For the reposition editor: the original image and the current crop."""
-        e = self._index.get(game_id) or {}
+        with self._lock:
+            e = self._index.get(game_id)
+            e = dict(e) if isinstance(e, dict) else {}
         orig = CACHE / e["orig"] if e.get("orig") else None
         if not orig or not orig.exists():
             return {}
@@ -419,26 +440,32 @@ class ArtManager(QObject):
 
     @Slot(str, float, float, float)
     def setCrop(self, game_id, cx, cy, zoom):
-        e = self._index.get(game_id) or {}
-        if not e.get("orig"):
+        with self._lock:
+            e = self._index.get(game_id)
+            orig_name = e.get("orig") if isinstance(e, dict) else None
+            file_name = e.get("file") if isinstance(e, dict) else None
+        if not orig_name or not file_name:
             return
 
         def work():
             try:
-                orig = Image.open(CACHE / e["orig"]).convert("RGB")
+                orig = Image.open(CACHE / orig_name).convert("RGB")
             except OSError:
                 return
             crop = {"cx": cx, "cy": cy, "zoom": max(1.0, min(4.0, zoom))}
-            _crop(orig, **crop).save(CACHE / e["file"], "JPEG", quality=90, optimize=True)
+            _crop(orig, **crop).save(CACHE / file_name, "JPEG", quality=90, optimize=True)
             with self._lock:
-                e["crop"] = crop
-                e["t"] = int(time.time())
-                self._write_index()
+                cur = self._index.get(game_id)
+                if isinstance(cur, dict):
+                    cur["crop"] = crop
+                    cur["t"] = int(time.time())
+                    self._write_index()
             self.ready.emit(game_id)
 
         threading.Thread(target=work, daemon=True).start()
 
     def _write_index(self):
+        CACHE.mkdir(parents=True, exist_ok=True)
         tmp = INDEX.with_suffix(".tmp")
         tmp.write_text(json.dumps(self._index), encoding="utf-8")
         os.replace(tmp, INDEX)

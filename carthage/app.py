@@ -47,6 +47,20 @@ def _watch_qml(engine, root):
     return watcher, debounce
 
 
+def _instance_socket_name():
+    """Single-instance socket name: user-private XDG_RUNTIME_DIR on Linux when usable."""
+    import getpass
+
+    fallback = "carthage-" + getpass.getuser()
+    if os.name == "posix":
+        rt = os.environ.get("XDG_RUNTIME_DIR", "")
+        if rt and os.path.isdir(rt) and os.access(rt, os.W_OK):
+            sock = os.path.join(rt, "carthage.sock")
+            if len(sock.encode("utf-8")) < 100:
+                return sock
+    return fallback
+
+
 def _first_instance(app, name):
     """True if no other Carthage is running. Otherwise the running one is asked to come to the
     front, and this one should quit. (The packaged app takes a few seconds to appear on Windows;
@@ -123,9 +137,7 @@ def start(argv=None, games=None):
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     # One Carthage at a time (dev mode and test runs may run beside it).
     if not dev and not os.environ.get("GC_DEMO"):
-        import getpass
-
-        if not _first_instance(app, "carthage-" + getpass.getuser()):
+        if not _first_instance(app, _instance_socket_name()):
             return False
 
     backend = Backend(games=games)

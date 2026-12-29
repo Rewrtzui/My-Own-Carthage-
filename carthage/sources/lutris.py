@@ -4,6 +4,7 @@ Steam games inside Lutris are skipped (Carthage reads Steam directly). Games in 
 ".hidden" category stay hidden. Launch: lutris:rungameid/<id>.
 """
 
+import os
 import sqlite3
 from pathlib import Path
 
@@ -19,8 +20,9 @@ QUERY = """
 
 def data_dirs():
     home = Path.home()
+    data_home = Path(os.environ.get("XDG_DATA_HOME") or home / ".local" / "share")
     return [
-        home / ".local" / "share" / "lutris",
+        data_home / "lutris",
         home / ".var" / "app" / "net.lutris.Lutris" / "data" / "lutris",
     ]
 
@@ -42,7 +44,7 @@ def load():
     if p is None:
         return []
     try:
-        con = sqlite3.connect(f"file:{p}?mode=ro", uri=True, timeout=2)
+        con = sqlite3.connect(p.resolve().as_uri() + "?mode=ro", uri=True, timeout=2)
         try:
             rows = con.execute(QUERY).fetchall()
         finally:

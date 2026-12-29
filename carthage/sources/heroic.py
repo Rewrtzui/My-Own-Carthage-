@@ -22,8 +22,9 @@ STORES = [
 
 def config_dirs():
     home = Path.home()
+    config_home = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config")
     return [
-        home / ".config" / "heroic",
+        config_home / "heroic",
         home / ".var" / "app" / "com.heroicgameslauncher.hgl" / "config" / "heroic",
         # Windows: %APPDATA%\\heroic
         Path(os.environ.get("APPDATA", str(home / "AppData" / "Roaming"))) / "heroic",
