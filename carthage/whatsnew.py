@@ -10,6 +10,12 @@ user needs to know. Newest version first.
 NOTES = {
     # A version's notes can also be Markdown as written: "## Section" headings with "- " items
     # (the GitHub release as is; the window shows one step per section).
+    "0.4.2": [
+        {"kind": "fixed", "text": "Linux Mint 27 / Wayland: cached desktop animation checks (fixes startup/scroll UI stalls) and added Cinnamon desktop-effects support."},
+        {"kind": "fixed", "text": "Linux AppImage: direct libsecret-1 keyring support (no libsecret-tools required) and stripped host-coupled GTK3/GLib/Audio/VA-API libs."},
+        {"kind": "fixed", "text": "Wayland & updates: hide unsupported Switch to Game button on Wayland, fix AppImage restart single-instance race, and skip spawning QtWebEngine in Plastic mode."},
+        {"kind": "fixed", "text": "Added packaging/install_apparmor.sh for Ubuntu 24.04+ / Linux Mint 27 so QtWebEngine keeps sandboxing enabled."},
+    ],
     "0.4.1": """## Look
 - Glass is the new default look, with frosted panels, menus, sidebar and dock. Plastic is still available in Appearance.
 - Animated backgrounds: Holographic, Mesh, Underwater, Contours and Still.
