@@ -74,16 +74,27 @@ else:
         Secret = None
 
     if Secret is not None:
+        from gi.repository import GLib  # noqa: E402
+
         SCHEMA = Secret.Schema.new(SCHEMA_NAME, Secret.SchemaFlags.NONE, {"service": Secret.SchemaAttributeType.STRING})
 
         def lookup(service):
-            return Secret.password_lookup_sync(SCHEMA, {"service": service}, None) or ""
+            try:
+                return Secret.password_lookup_sync(SCHEMA, {"service": service}, None) or ""
+            except GLib.Error:
+                return ""
 
         def store(service, label, secret):
-            Secret.password_store_sync(SCHEMA, {"service": service}, Secret.COLLECTION_DEFAULT, label, secret, None)
+            try:
+                Secret.password_store_sync(SCHEMA, {"service": service}, Secret.COLLECTION_DEFAULT, label, secret, None)
+            except GLib.Error as e:
+                raise OSError(str(e)) from e
 
         def clear(service):
-            Secret.password_clear_sync(SCHEMA, {"service": service}, None)
+            try:
+                Secret.password_clear_sync(SCHEMA, {"service": service}, None)
+            except GLib.Error:
+                pass
 
     else:
         import ctypes

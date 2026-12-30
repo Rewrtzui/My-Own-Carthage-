@@ -1026,6 +1026,8 @@ Item {
                         onOpenGame: (gid) => {
                             if (Backend.games.filterMode !== "all" && Backend.games.rowOf(gid) < 0)
                                 Backend.games.filterMode = "all"
+                            if (Backend.games.genre !== 0 && Backend.games.rowOf(gid) < 0)
+                                Backend.games.genre = 0
                             app.showOwned(gid)
                         }
                         onCloseRequested: app.navigateBack()
