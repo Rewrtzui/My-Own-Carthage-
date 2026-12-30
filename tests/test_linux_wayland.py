@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, patch
 from carthage import chrome, secretstore
 
 
+@unittest.skipUnless(sys.platform.startswith("linux"), "Linux-only desktop animation test")
 class ChromeAnimationFactorTests(unittest.TestCase):
     def setUp(self):
         chrome.animation_factor.cache_clear()
@@ -116,6 +117,7 @@ class WaylandSessionAndUpdaterTests(unittest.TestCase):
             QLocalServer.removeServer(name)
 
 
+@unittest.skipUnless(sys.platform.startswith("linux"), "Linux-only AppArmor script test")
 class AppArmorScriptTests(unittest.TestCase):
     def test_print_profile_for_binary(self):
         with tempfile.NamedTemporaryFile(delete=False) as tf:
@@ -198,6 +200,7 @@ class RedTeamLinuxMintFixesTests(unittest.TestCase):
             self.assertEqual(len(games), 1)
             self.assertEqual(games[0]["name"], "Half-Life 2")
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux-only Flatpak Steam test")
     def test_steam_find_root_prefers_populated_flatpak_over_empty_native(self):
         from carthage.sources import steam
 
@@ -238,6 +241,7 @@ class RedTeamLinuxMintFixesTests(unittest.TestCase):
             self.assertTrue(launcher_linux.install(g))
         self.assertEqual(launched, [["steam", "steam://install/620"]])
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux-only .desktop entry test")
     def test_desktop_filters_and_work_dir(self):
         from carthage.sources import desktop
 
@@ -272,6 +276,7 @@ class RedTeamLinuxMintFixesTests(unittest.TestCase):
             self.assertEqual(found[0]["work_dir"], str(work))
             self.assertNotIn("install_dir", found[0])
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux-only Lutris/Heroic XDG test")
     def test_lutris_special_chars_and_heroic_xdg_config(self):
         import sqlite3
 
@@ -316,6 +321,7 @@ class RedTeamLinuxMintFixesTests(unittest.TestCase):
         self.assertLess(t1 - t0, 0.1)
         self.assertLess(t2 - t1, 0.1)
 
+    @unittest.skipUnless(sys.platform.startswith("linux"), "Linux-only XDG_RUNTIME_DIR socket test")
     def test_instance_socket_name_uses_xdg_runtime_dir_within_bounds(self):
         from carthage import app as carthage_app
 
