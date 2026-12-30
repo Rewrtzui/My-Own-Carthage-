@@ -293,6 +293,69 @@ class RatingsAndActivityTests(unittest.TestCase):
         self.assertFalse(newest["inLibrary"])
         self.assertGreaterEqual(len(revs), 5)
 
+    def test_activity_type_filter_scans_past_1000_events(self):
+        # Disk-backed RatingLog: 1 rating buried under 1,200 play sessions must still be found
+        with tempfile.TemporaryDirectory() as td:
+            cfg = Path(td)
+            lines = [json.dumps({"t": 100, "type": "rating", "game_id": "g_old", "title": "Old", "from": None, "to": 5.0})]
+            for i in range(1200):
+                lines.append(json.dumps({"t": 200 + i, "type": "play", "game_id": "g_play", "title": "Play", "seconds": 600}))
+            (cfg / "activity.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+            rl = RatingLog(enabled=True, config_dir=cfg)
+            ratings_only = rl.recent_activity(limit=200, types=("rating", "replayability"))
+            self.assertEqual(len(ratings_only), 1)
+            self.assertEqual(ratings_only[0]["game_id"], "g_old")
+            self.assertEqual(ratings_only[0]["to"], 5.0)
+
+        # In-memory Backend: 1 play session buried under 1,200 rating events must still be found
+        from carthage.backend import Backend
+
+        QCoreApplication.instance() or QCoreApplication([])
+        backend = Backend(games=[Game("g_1", "Alpha", "steam", "1")])
+        backend._record_play_activity("g_1", 900)
+        for i in range(1200):
+            backend._rating_log._append_activity({
+                "t": 1000 + i, "type": "rating", "game_id": "g_1", "title": "Alpha", "from": None, "to": 4.0
+            })
+        plays = backend.recentActivity("play", 200)
+        self.assertEqual(len(plays), 1)
+        self.assertEqual(plays[0]["seconds"], 900)
+
+    def test_activity_refreshes_on_rename_reset_and_removal(self):
+        from carthage.backend import Backend
+
+        QCoreApplication.instance() or QCoreApplication([])
+        games = [
+            Game("g_1", "Hollow Knight", "steam", "1"),
+            Game("manual_1", "Custom Game", "custom", "1"),
+        ]
+        backend = Backend(games=games)
+        backend.setRating("g_1", 5.0)
+        backend._record_play_activity("manual_1", 1200)
+
+        # 1. Rename updates activityRev and resolved title immediately
+        rev_before = backend.activityRev
+        backend.rename("g_1", "Hollow Knight: Voidheart")
+        self.assertGreater(backend.activityRev, rev_before)
+        rating_ev = backend.recentActivity("rating", 10)[0]
+        self.assertEqual(rating_ev["title"], "Hollow Knight: Voidheart")
+
+        # 2. resetSettings() unhides games and bumps activityRev so inLibrary returns to True
+        backend.setHidden("manual_1", True)
+        self.assertFalse(backend.recentActivity("play", 10)[0]["inLibrary"])
+        rev_before = backend.activityRev
+        backend.resetSettings()
+        self.assertGreater(backend.activityRev, rev_before)
+        self.assertTrue(backend.recentActivity("play", 10)[0]["inLibrary"])
+        self.assertEqual(backend.recentActivity("rating", 10)[0]["title"], "Hollow Knight")
+
+        # 3. Library reload removing a custom game bumps activityRev and sets inLibrary=False
+        rev_before = backend.activityRev
+        backend._library.reset([Game("g_1", "Hollow Knight", "steam", "1")])
+        self.assertGreater(backend.activityRev, rev_before)
+        self.assertFalse(backend.recentActivity("play", 10)[0]["inLibrary"])
+
 
 if __name__ == "__main__":
     unittest.main()

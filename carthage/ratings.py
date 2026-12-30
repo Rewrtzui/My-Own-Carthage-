@@ -162,12 +162,21 @@ class RatingLog:
         })
         return True
 
-    def recent_activity(self, limit=200):
-        """Read the newest activity entries (most recent first) for future Verlauf UI / tests."""
+    def recent_activity(self, limit=200, types=None):
+        """Read the newest activity entries (most recent first) for the Activity UI / tests."""
         if limit <= 0:
             return []
+        allowed = set(types) if types is not None else None
         if not self._enabled:
-            return list(reversed(self._mem_activity[-limit:]))
+            if allowed is None:
+                return list(reversed(self._mem_activity[-limit:]))
+            out = []
+            for item in reversed(self._mem_activity):
+                if item.get("type") in allowed:
+                    out.append(item)
+                    if len(out) >= limit:
+                        break
+            return out
         try:
             lines = self._activity_path.read_text(encoding="utf-8", errors="replace").splitlines()
         except OSError:
@@ -180,8 +189,11 @@ class RatingLog:
                 item = json.loads(line)
             except ValueError:
                 continue
-            if isinstance(item, dict):
-                out.append(item)
+            if not isinstance(item, dict):
+                continue
+            if allowed is not None and item.get("type") not in allowed:
+                continue
+            out.append(item)
             if len(out) >= limit:
                 break
         return out

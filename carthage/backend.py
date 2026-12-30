@@ -76,6 +76,8 @@ class Backend(QObject):
         self._rating_sort_dirty = False
         self._library.rating_log = self._rating_log
         self._library.modelReset.connect(self.hiddenGamesChanged)
+        self._library.modelReset.connect(self._bump_activity)
+        self._library.refreshed.connect(self._bump_activity)
         if not fake:
             from .playtime import PlayLog
 
@@ -626,23 +628,16 @@ class Backend(QObject):
     def recentActivity(self, kind="all", limit=200):
         """Recent play sessions and rating/replayability changes (newest first)."""
         limit = max(1, min(int(limit), 1000))
-        fetch_limit = limit if kind == "all" else max(limit * 5, 1000)
-        events = self._rating_log.recent_activity(limit=fetch_limit)
+        types = ("play",) if kind == "play" else ("rating", "replayability") if kind == "rating" else None
+        events = self._rating_log.recent_activity(limit=limit, types=types)
         out = []
         for ev in events:
-            ev_type = ev.get("type", "")
-            if kind == "play" and ev_type != "play":
-                continue
-            if kind == "rating" and ev_type not in ("rating", "replayability"):
-                continue
             gid = ev.get("game_id", "")
             g = self._library.game(gid) if gid else None
             entry = dict(ev)
             entry["title"] = g.title if g else (ev.get("title") or gid)
             entry["inLibrary"] = bool(g and gid not in self._library._hidden)
             out.append(entry)
-            if len(out) >= limit:
-                break
         return out
 
     def _get_defer_rating_sort(self):
@@ -1043,6 +1038,7 @@ class Backend(QObject):
             titles.pop(game_id, None)
         self._settings.set("titles", titles)
         self._library.set_title_override(game_id, title)
+        self._bump_activity()
 
     @Slot(str, result=bool)
     def isInstalled(self, game_id):
