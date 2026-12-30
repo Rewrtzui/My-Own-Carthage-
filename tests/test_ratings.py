@@ -439,19 +439,27 @@ send_wheel(QPoint(0, -35), QPoint(0, -35), Qt.ScrollPhase.ScrollUpdate, touchpad
 send_wheel(QPoint(0, 0), QPoint(0, 0), Qt.ScrollPhase.ScrollEnd, touchpad)
 assert abs(flick.property("contentY") - 75.0) < 0.5, f"expected 75, got {flick.property('contentY')}"
 
+def wait_glide(max_ms=1500):
+    t0 = time.monotonic()
+    while (time.monotonic() - t0) * 1000 < max_ms:
+        app.processEvents()
+        if not wa.property("gliding"):
+            return
+        time.sleep(0.01)
+
 # 1b. High-res sub-notch angleDelta without pixelDelta scrolls smoothly without runaway boost
 wa = win.findChild(object, "wa")
 flick.setProperty("contentY", 0)
 send_wheel(QPoint(0, 0), QPoint(0, -24), Qt.ScrollPhase.NoScrollPhase, touchpad)
 send_wheel(QPoint(0, 0), QPoint(0, -24), Qt.ScrollPhase.NoScrollPhase, touchpad)
 assert wa.property("boost") == 1.0, f"sub-notch should not ramp boost: {wa.property('boost')}"
-pump(240)
+wait_glide()
 assert flick.property("contentY") > 20.0, f"expected sub-notch scroll > 20, got {flick.property('contentY')}"
 
 # 1c. Mouse discrete wheel notch still glides smoothly without jumping ahead
 flick.setProperty("contentY", 0)
 send_wheel(QPoint(0, 0), QPoint(0, -120), Qt.ScrollPhase.NoScrollPhase, mouse)
-pump(240)
+wait_glide()
 assert abs(flick.property("contentY") - 110.0) < 1.0, f"expected 110, got {flick.property('contentY')}"
 
 # 2a. Hovering across StarRating and 0 chip must NOT change shown value or emit rated()
