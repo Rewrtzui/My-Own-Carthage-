@@ -19,18 +19,47 @@ WheelHandler {
     signal pastStart()
 
     acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+    blocking: false
     target: null
     onWheel: (event) => {
-        if (event.pixelDelta.x !== 0 || event.pixelDelta.y !== 0) {
-            event.accepted = false  // a touchpad: the view's own kinetic scrolling
+        const f = wa.flickable
+        if (!f) {
+            event.accepted = false
             return
         }
-        const f = wa.flickable
-        if (!f) return
+        if (event.pixelDelta.x !== 0 || event.pixelDelta.y !== 0) {
+            // Touchpad two-finger scroll: direct 1:1 pixel tracking works on Wayland and Windows
+            // even when angleDelta is 0, without WheelHandler blocking Flickable.
+            if (wa.horizontal) {
+                const pd = event.pixelDelta.x !== 0 ? event.pixelDelta.x : event.pixelDelta.y
+                if (pd === 0) { event.accepted = false; return }
+                glide.stop()
+                wa.boost = 1
+                const lo = f.originX - f.leftMargin
+                const hi = Math.max(lo, f.contentWidth + f.originX + f.rightMargin - f.width)
+                f.contentX = Math.max(lo, Math.min(hi, f.contentX - pd))
+            } else {
+                const pd = event.pixelDelta.y
+                if (pd === 0) { event.accepted = false; return }  // horizontal swipe: pass through
+                glide.stop()
+                wa.boost = 1
+                const lo = f.originY - f.topMargin
+                if (pd > 0 && f.contentY <= lo + 0.5) wa.pastStart()
+                const hi = Math.max(lo, f.contentHeight + f.originY + f.bottomMargin - f.height)
+                f.contentY = Math.max(lo, Math.min(hi, f.contentY - pd))
+            }
+            event.accepted = true
+            return
+        }
+        const angle = wa.horizontal ? (event.angleDelta.y || event.angleDelta.x) : event.angleDelta.y
+        if (angle === 0) {
+            event.accepted = false
+            return
+        }
         const now = Date.now()
-        wa.boost = now - wa.last < 140 ? Math.min(6, wa.boost * 1.3) : 1
+        wa.boost = Math.abs(angle) >= 120 && now - wa.last < 140 ? Math.min(6, wa.boost * 1.3) : 1
         wa.last = now
-        const notches = event.angleDelta.y / 120
+        const notches = angle / 120
         if (wa.horizontal) {
             const from = glide.running ? wa.dest : f.contentX
             const lo = f.originX - f.leftMargin

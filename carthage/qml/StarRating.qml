@@ -15,14 +15,15 @@ Row {
     signal rated(real newValue)
     signal cleared()
 
-    property real _hoverValue: -1
-    readonly property real shown: _hoverValue >= 0 ? _hoverValue : value
+    property real _dragValue: -1
+    readonly property real shown: _dragValue >= 0 ? _dragValue : value
 
     spacing: 4
 
     // Explicit "0" chip so 0.0 / 5 is reachable in one click without overloading reset/unrated.
     Rectangle {
         id: zeroBtn
+        objectName: "ratingZeroBtn"
         anchors.verticalCenter: parent.verticalCenter
         width: 24
         height: 24
@@ -42,10 +43,9 @@ Row {
         MouseArea {
             id: zeroMouse
             anchors.fill: parent
+            acceptedButtons: Qt.LeftButton
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onEntered: control._hoverValue = 0.0
-            onExited: control._hoverValue = -1
             onClicked: control.rated(0.0)
         }
         QQC2.ToolTip.visible: zeroMouse.containsMouse
@@ -56,6 +56,7 @@ Row {
     // Five half-clickable vector stars (left half = i + 0.5, right half = i + 1.0).
     Item {
         id: starsTrack
+        objectName: "starsTrack"
         anchors.verticalCenter: parent.verticalCenter
         readonly property real gap: 3
         width: 5 * control.starSize + 4 * gap
@@ -104,13 +105,21 @@ Row {
         }
 
         MouseArea {
+            id: starsMouse
+            objectName: "starsMouse"
             anchors.fill: parent
-            hoverEnabled: true
+            acceptedButtons: Qt.LeftButton
+            hoverEnabled: false
             cursorShape: Qt.PointingHandCursor
-            onPositionChanged: (m) => control._hoverValue = starsTrack.valueAtX(m.x)
-            onEntered: control._hoverValue = starsTrack.valueAtX(mouseX)
-            onExited: control._hoverValue = -1
-            onClicked: (m) => control.rated(starsTrack.valueAtX(m.x))
+            preventStealing: true
+            onPressed: (m) => control._dragValue = starsTrack.valueAtX(m.x)
+            onPositionChanged: (m) => { if (pressed) control._dragValue = starsTrack.valueAtX(m.x) }
+            onReleased: (m) => {
+                const next = starsTrack.valueAtX(m.x)
+                control._dragValue = -1
+                control.rated(next)
+            }
+            onCanceled: control._dragValue = -1
         }
     }
 
@@ -144,6 +153,7 @@ Row {
         MouseArea {
             id: resetMouse
             anchors.fill: parent
+            acceptedButtons: Qt.LeftButton
             hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
             onClicked: control.cleared()

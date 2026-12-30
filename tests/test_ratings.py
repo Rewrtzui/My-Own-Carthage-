@@ -356,6 +356,149 @@ class RatingsAndActivityTests(unittest.TestCase):
         self.assertGreater(backend.activityRev, rev_before)
         self.assertFalse(backend.recentActivity("play", 10)[0]["inLibrary"])
 
+    def test_wheel_accel_touchpad_and_star_rating_left_click(self):
+        import os
+        import subprocess
+        import sys
+
+        script = r"""
+import time
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt, QUrl
+from PySide6.QtGui import QGuiApplication, QHoverEvent, QMouseEvent, QPointingDevice, QWheelEvent
+from PySide6.QtQml import QQmlApplicationEngine, qmlRegisterSingletonInstance
+from PySide6.QtQuick import QQuickItem
+from carthage.backend import Backend
+
+app = QGuiApplication(["test"])
+backend = Backend(games=[])
+qmlRegisterSingletonInstance(Backend, "Carthage", 1, 0, "Backend", backend)
+
+engine = QQmlApplicationEngine()
+engine.addImportPath("carthage/qml")
+qml = '''
+import QtQuick
+import Carthage
+Window {
+    width: 400; height: 400; visible: true
+    Flickable {
+        id: flick
+        objectName: "flick"
+        anchors.fill: parent
+        contentWidth: 400; contentHeight: 2000
+        boundsBehavior: Flickable.StopAtBounds
+        WheelAccel { id: wa; objectName: "wa"; flickable: flick; step: 110 }
+        Rectangle { width: 400; height: 2000; color: "navy" }
+    }
+    StarRating {
+        id: sr
+        objectName: "sr"
+        x: 20; y: 20
+        value: 2.0
+        property var emitted: []
+        onRated: (v) => { emitted = emitted.concat([v]); value = v }
+    }
+}
+'''
+engine.loadData(qml.encode(), QUrl.fromLocalFile("carthage/qml/test_input.qml"))
+win = engine.rootObjects()[0]
+flick = win.findChild(QQuickItem, "flick")
+sr = win.findChild(QQuickItem, "sr")
+stars = sr.findChild(QQuickItem, "starsTrack")
+assert flick is not None and sr is not None and stars is not None
+
+def pump(ms=240):
+    t0 = time.monotonic()
+    while (time.monotonic() - t0) * 1000 < ms:
+        app.processEvents()
+        time.sleep(0.01)
+
+pump(60)
+
+touchpad = QPointingDevice(
+    "touchpad", 1, QPointingDevice.DeviceType.TouchPad, QPointingDevice.PointerType.Finger,
+    QPointingDevice.Capability.Position | QPointingDevice.Capability.Scroll, 2, 0,
+)
+mouse = QPointingDevice(
+    "mouse", 2, QPointingDevice.DeviceType.Mouse, QPointingDevice.PointerType.Generic,
+    QPointingDevice.Capability.Position | QPointingDevice.Capability.Scroll, 1, 3,
+)
+
+def send_wheel(pixel_delta, angle_delta, phase, dev):
+    pos = QPointF(200, 200)
+    ev = QWheelEvent(
+        pos, pos, pixel_delta, angle_delta,
+        Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier,
+        phase, False, Qt.MouseEventSource.MouseEventNotSynthesized, dev,
+    )
+    app.sendEvent(win, ev)
+    app.processEvents()
+
+# 1a. Touchpad two-finger scroll (ScrollBegin + ScrollUpdate, pixelDelta + angleDelta): exact 1:1, no double scroll
+send_wheel(QPoint(0, -40), QPoint(0, -40), Qt.ScrollPhase.ScrollBegin, touchpad)
+send_wheel(QPoint(0, -35), QPoint(0, -35), Qt.ScrollPhase.ScrollUpdate, touchpad)
+send_wheel(QPoint(0, 0), QPoint(0, 0), Qt.ScrollPhase.ScrollEnd, touchpad)
+assert abs(flick.property("contentY") - 75.0) < 0.5, f"expected 75, got {flick.property('contentY')}"
+
+# 1b. High-res sub-notch angleDelta without pixelDelta scrolls smoothly without runaway boost
+wa = win.findChild(object, "wa")
+flick.setProperty("contentY", 0)
+send_wheel(QPoint(0, 0), QPoint(0, -24), Qt.ScrollPhase.NoScrollPhase, touchpad)
+send_wheel(QPoint(0, 0), QPoint(0, -24), Qt.ScrollPhase.NoScrollPhase, touchpad)
+assert wa.property("boost") == 1.0, f"sub-notch should not ramp boost: {wa.property('boost')}"
+pump(240)
+assert flick.property("contentY") > 20.0, f"expected sub-notch scroll > 20, got {flick.property('contentY')}"
+
+# 1c. Mouse discrete wheel notch still glides smoothly without jumping ahead
+flick.setProperty("contentY", 0)
+send_wheel(QPoint(0, 0), QPoint(0, -120), Qt.ScrollPhase.NoScrollPhase, mouse)
+pump(240)
+assert abs(flick.property("contentY") - 110.0) < 1.0, f"expected 110, got {flick.property('contentY')}"
+
+# 2a. Hovering across StarRating and 0 chip must NOT change shown value or emit rated()
+zero_btn = sr.findChild(QQuickItem, "ratingZeroBtn")
+assert zero_btn is not None
+p_zero = zero_btn.mapToScene(QPointF(zero_btn.width() / 2, zero_btn.height() / 2))
+p_star5 = stars.mapToScene(QPointF(stars.width() - 4, stars.height() / 2))
+p_star1 = stars.mapToScene(QPointF(4, stars.height() / 2))
+app.sendEvent(win, QHoverEvent(QEvent.Type.HoverMove, p_zero, p_zero, p_star1))
+app.sendEvent(win, QHoverEvent(QEvent.Type.HoverMove, p_star5, p_star5, p_zero))
+app.processEvents()
+assert sr.property("shown") == 2.0, f"hover changed shown: {sr.property('shown')}"
+assert sr.property("emitted").toVariant() == [], f"hover emitted rated: {sr.property('emitted').toVariant()}"
+
+# 2b. Right-click must NOT change rating
+for etype, btns in (
+    (QEvent.Type.MouseButtonPress, Qt.MouseButton.RightButton),
+    (QEvent.Type.MouseButtonRelease, Qt.MouseButton.NoButton),
+):
+    app.sendEvent(win, QMouseEvent(etype, p_star5, p_star5, Qt.MouseButton.RightButton, btns, Qt.KeyboardModifier.NoModifier))
+    app.processEvents()
+assert sr.property("value") == 2.0 and sr.property("shown") == 2.0
+assert sr.property("emitted").toVariant() == []
+
+# 2c. Left-click + drag previews while pressed and commits on release
+app.sendEvent(win, QMouseEvent(QEvent.Type.MouseButtonPress, p_star1, p_star1, Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+app.processEvents()
+assert sr.property("shown") == 0.5, f"press preview expected 0.5, got {sr.property('shown')}"
+app.sendEvent(win, QMouseEvent(QEvent.Type.MouseMove, p_star5, p_star5, Qt.MouseButton.NoButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+app.processEvents()
+assert sr.property("shown") == 5.0, f"drag preview expected 5.0, got {sr.property('shown')}"
+app.sendEvent(win, QMouseEvent(QEvent.Type.MouseButtonRelease, p_star5, p_star5, Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
+app.processEvents()
+assert sr.property("value") == 5.0 and sr.property("emitted").toVariant() == [5.0]
+
+# 2d. Left-click on 0 chip commits 0.0
+app.sendEvent(win, QMouseEvent(QEvent.Type.MouseButtonPress, p_zero, p_zero, Qt.MouseButton.LeftButton, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier))
+app.sendEvent(win, QMouseEvent(QEvent.Type.MouseButtonRelease, p_zero, p_zero, Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
+app.processEvents()
+assert sr.property("value") == 0.0 and sr.property("emitted").toVariant() == [5.0, 0.0]
+"""
+        env = dict(os.environ)
+        if sys.platform.startswith("linux"):
+            env.setdefault("QT_QPA_PLATFORM", "offscreen")
+        res = subprocess.run([sys.executable, "-c", script], env=env, capture_output=True, text=True)
+        self.assertEqual(res.returncode, 0, f"QML input test failed:\nSTDOUT:\n{res.stdout}\nSTDERR:\n{res.stderr}")
+
 
 if __name__ == "__main__":
     unittest.main()
