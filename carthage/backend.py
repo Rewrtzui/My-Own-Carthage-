@@ -67,6 +67,13 @@ class Backend(QObject):
         if not fake:
             self._library.modelReset.connect(self._load_genres)
             QTimer.singleShot(1500, self._load_genres)
+        from .ratings import RatingLog
+
+        self._rating_log = RatingLog(enabled=not fake)
+        self._ratings_rev = 0
+        self._defer_rating_sort = False
+        self._rating_sort_dirty = False
+        self._library.rating_log = self._rating_log
         if not fake:
             from .playtime import PlayLog
 
@@ -91,6 +98,7 @@ class Backend(QObject):
         self._sessions.frozen = self._test_run  # tests never quit or kill real games
         self._sessions.set_related(self._settings.get("related"))
         self._sessions.played.connect(self._library.add_play)
+        self._sessions.played.connect(self._record_play_activity)
         self._headerImageDone.connect(self._header_image_done)
         from .updater import Updater
 
@@ -595,6 +603,69 @@ class Backend(QObject):
             favs.append(game_id)
         self._settings.set("favorites", favs)
         self._apply_favorites()
+
+    ratingsChanged = Signal()
+
+    @Property(int, notify=ratingsChanged)
+    def ratingsRev(self):
+        return self._ratings_rev
+
+    def _get_defer_rating_sort(self):
+        return self._defer_rating_sort
+
+    def _set_defer_rating_sort(self, value):
+        self._defer_rating_sort = bool(value)
+
+    deferRatingSort = Property(bool, _get_defer_rating_sort, _set_defer_rating_sort)
+
+    @Slot()
+    def commitRatingSort(self):
+        """Apply a deferred rating re-sort once Inspect finishes closing."""
+        if not self._rating_sort_dirty:
+            return
+        self._rating_sort_dirty = False
+        if self._tray.sortMode in ("rating_desc", "rating_asc"):
+            self._tray.invalidate()
+            self._tray.sort(0)
+
+    @Slot(str, result=float)
+    def ratingOf(self, game_id):
+        """Personal 0.0–5.0 half-star rating, or -1.0 when unrated."""
+        r = self._rating_log.rating_of(game_id)
+        return -1.0 if r is None else float(r)
+
+    @Slot(str, float)
+    def setRating(self, game_id, value):
+        g = self._library.game(game_id)
+        title = g.title if g else ""
+        if self._rating_log.set_rating(game_id, value, title=title):
+            self._ratings_rev += 1
+            in_rating_sort = self._tray.sortMode in ("rating_desc", "rating_asc")
+            if in_rating_sort and self._defer_rating_sort:
+                self._rating_sort_dirty = True
+            else:
+                self._library.notify_rating(game_id)
+                if in_rating_sort:
+                    self._tray.invalidate()
+                    self._tray.sort(0)
+            self.ratingsChanged.emit()
+
+    @Slot(str, result=str)
+    def replayabilityOf(self, game_id):
+        """'low' | 'normal' | 'high' | ''."""
+        return self._rating_log.replayability_of(game_id)
+
+    @Slot(str, str)
+    def setReplayability(self, game_id, value):
+        g = self._library.game(game_id)
+        title = g.title if g else ""
+        if self._rating_log.set_replayability(game_id, value, title=title):
+            self._ratings_rev += 1
+            self.ratingsChanged.emit()
+
+    def _record_play_activity(self, game_id, seconds):
+        g = self._library.game(game_id)
+        self._rating_log.record_play(game_id, seconds, title=g.title if g else "")
 
     @Property(QObject, constant=True)
     def store(self):

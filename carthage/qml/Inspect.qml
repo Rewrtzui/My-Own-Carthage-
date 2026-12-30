@@ -423,6 +423,37 @@ GameView {
                 }
             }
         },
+        Flow {  // personal rating (0–5 half-stars) + compact replayability slider
+            id: ratingRow
+            objectName: "inspectRatingRow"
+            visible: !!inspect.game.gameId && inspect.game.source !== "carthage"
+            width: parent.width
+            spacing: Ui.gapM
+            StarRating {
+                id: starRating
+                objectName: "inspectStarRating"
+                // Mentioning ratingsRev re-evaluates whenever any rating changes.
+                value: Backend.ratingsRev >= 0 && inspect.game.gameId ? Backend.ratingOf(inspect.game.gameId) : -1
+                onRated: (v) => Backend.setRating(inspect.game.gameId, v)
+            }
+            ReplayabilityControl {
+                id: replayControl
+                objectName: "inspectReplayability"
+                value: Backend.ratingsRev >= 0 && inspect.game.gameId ? Backend.replayabilityOf(inspect.game.gameId) : ""
+                onPicked: (v) => Backend.setReplayability(inspect.game.gameId, v)
+                Binding {
+                    target: Backend
+                    property: "deferRatingSort"
+                    value: inspect.open
+                }
+                Connections {
+                    target: inspect
+                    function onGameChanged() { replayControl.reset() }
+                    function onOpenChanged() { if (!inspect.open) replayControl.reset() }
+                    function onVisibleChanged() { if (!inspect.visible) Backend.commitRatingSort() }
+                }
+            }
+        },
         ReviewBadges {
             width: parent.width
             info: inspect.info

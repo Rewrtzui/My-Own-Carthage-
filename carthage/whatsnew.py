@@ -10,6 +10,12 @@ user needs to know. Newest version first.
 NOTES = {
     # A version's notes can also be Markdown as written: "## Section" headings with "- " items
     # (the GitHub release as is; the window shows one step per section).
+    "0.4.4": [
+        {"kind": "new", "icon": "starred", "title": "Game Ratings & Replayability",
+         "text": "Rate any game 0.0–5.0 stars (half-stars) with a compact click-or-drag Low/Normal/High replayability slider in the game view, and sort your library by Highest or Lowest Rated."},
+        {"kind": "fixed", "text": "Added --fullscreen startup flag and F11 fullscreen toggle, and preserved fullscreen on Wayland when activating an already-running Carthage instance."},
+        {"kind": "fixed", "text": "Saved ratings and replayability changes alongside play sessions in an append-only activity log (~/.config/carthage/activity.jsonl) with full corruption/NaN hardening and deferred re-sorting while Inspect is open."},
+    ],
     "0.4.3": [
         {"kind": "fixed", "text": "Linux X11 / XWayland: bundled missing libxcb-shape.so.0 so the AppImage / Linux build no longer aborts on X11 fallback."},
         {"kind": "fixed", "text": "Steam: hardened appinfo.vdf parsing against mid-write truncation/loops and prefer populated Flatpak Steam installs over empty native leftovers."},

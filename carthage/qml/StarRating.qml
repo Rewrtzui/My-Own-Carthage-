@@ -1,0 +1,124 @@
+// Interactive 0.0–5.0 half-star rating bar (value < 0 = Unrated; 0.0 is a real rating).
+// Clicking an already-active rating never clears it, preserving Letterboxd-style activity history.
+import QtQuick
+import Carthage
+import QtQuick.Controls as QQC2
+
+Row {
+    id: control
+
+    property real value: -1          // -1 = Unrated, or 0.0..5.0 in 0.5 steps
+    property real starSize: 20
+    property color filledColor: "#f5c451"
+    property color emptyColor: Qt.rgba(1, 1, 1, 0.28)
+
+    signal rated(real newValue)
+
+    property real _hoverValue: -1
+    readonly property real shown: _hoverValue >= 0 ? _hoverValue : value
+
+    spacing: 4
+
+    // Explicit "0" chip so 0.0 / 5 is reachable in one click without overloading clear/unrated.
+    Rectangle {
+        id: zeroBtn
+        anchors.verticalCenter: parent.verticalCenter
+        width: 24
+        height: 24
+        radius: 6
+        color: control.shown === 0 ? Qt.rgba(0.95, 0.77, 0.32, 0.28)
+             : zeroHover.hovered ? Ui.scrimControlHover : Ui.scrimControl
+        border.width: control.value === 0 ? 1 : 0
+        border.color: control.filledColor
+        Text {
+            anchors.centerIn: parent
+            text: "0"
+            color: control.shown === 0 ? control.filledColor : Ui.onScrimDim
+            font.family: Ui.fontText
+            font.weight: Font.Bold
+            font.pixelSize: Ui.textCaption
+        }
+        HoverHandler {
+            id: zeroHover
+            cursorShape: Qt.PointingHandCursor
+            onHoveredChanged: control._hoverValue = hovered ? 0.0 : -1
+        }
+        TapHandler {
+            onTapped: control.rated(0.0)
+        }
+        QQC2.ToolTip.visible: zeroHover.hovered
+        QQC2.ToolTip.text: "Rate 0 / 5"
+        QQC2.ToolTip.delay: 300
+    }
+
+    // Five half-clickable vector stars (left half = i + 0.5, right half = i + 1.0).
+    Item {
+        id: starsTrack
+        anchors.verticalCenter: parent.verticalCenter
+        readonly property real gap: 3
+        width: 5 * control.starSize + 4 * gap
+        height: control.starSize + 6
+
+        function valueAtX(mx) {
+            const stride = control.starSize + gap
+            const idx = Math.max(0, Math.min(4, Math.floor(mx / stride)))
+            const localX = mx - idx * stride
+            return idx + (localX < control.starSize * 0.5 ? 0.5 : 1.0)
+        }
+
+        Row {
+            anchors.centerIn: parent
+            spacing: starsTrack.gap
+            Repeater {
+                model: 5
+                delegate: Item {
+                    required property int index
+                    width: control.starSize
+                    height: control.starSize
+                    readonly property real fill: Math.max(0, Math.min(1, control.shown - index))
+
+                    CIcon {
+                        anchors.fill: parent
+                        source: "starred-symbolic"
+                        isMask: true
+                        color: control.emptyColor
+                    }
+                    Item {
+                        anchors.left: parent.left
+                        anchors.top: parent.top
+                        anchors.bottom: parent.bottom
+                        width: parent.width * parent.fill
+                        clip: true
+                        CIcon {
+                            width: control.starSize
+                            height: control.starSize
+                            source: "starred-symbolic"
+                            isMask: true
+                            color: control.filledColor
+                        }
+                    }
+                }
+            }
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onPositionChanged: (m) => control._hoverValue = starsTrack.valueAtX(m.x)
+            onEntered: control._hoverValue = starsTrack.valueAtX(mouseX)
+            onExited: control._hoverValue = -1
+            onClicked: (m) => control.rated(starsTrack.valueAtX(m.x))
+        }
+    }
+
+    Text {
+        anchors.verticalCenter: parent.verticalCenter
+        leftPadding: 6
+        text: control.shown >= 0 ? control.shown.toFixed(1) + " / 5" : "Unrated"
+        color: control.shown >= 0 ? Ui.onScrim : Ui.onScrimFaint
+        font.family: Ui.fontText
+        font.weight: Font.DemiBold
+        font.pixelSize: Ui.textBody
+    }
+}

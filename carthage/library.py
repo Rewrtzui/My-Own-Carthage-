@@ -212,6 +212,7 @@ class GameModel(QAbstractListModel):
         Qt.UserRole + 14: b"developer",
         Qt.UserRole + 15: b"publisher",
         Qt.UserRole + 16: b"released",
+        Qt.UserRole + 17: b"rating",
     }
     ROLE_IDS = {name: role for role, name in ROLES.items()}
     _ATTRS = {b"gameId": "game_id", b"title": "title", b"source": "source", b"code": "code", b"extId": "ext_id",
@@ -224,6 +225,7 @@ class GameModel(QAbstractListModel):
         self.no_slot_ids = {g.game_id for g in games if g.no_slot}
         self.title_overrides = {}
         self.play_log = None  # playtime.PlayLog (not for the demo library)
+        self.rating_log = None  # ratings.RatingLog
         self._index(games)
 
     def _index(self, games):
@@ -298,7 +300,16 @@ class GameModel(QAbstractListModel):
             return SOURCES.get(g.source, SOURCES["other"])[name == b"sourceIcon"]
         if name == b"hidden":
             return g.game_id in self._hidden
+        if name == b"rating":
+            r = self.rating_of(g.game_id)
+            return r if r is not None else -1.0
         return getattr(g, self._ATTRS[name])
+
+    def rating_of(self, game_id):
+        return self.rating_log.rating_of(game_id) if self.rating_log else None
+
+    def notify_rating(self, game_id):
+        self._changed(game_id, b"rating")
 
     def game(self, game_id):
         return self._by_id.get(game_id)
@@ -568,6 +579,13 @@ class TrayModel(QSortFilterProxyModel):
         if o._sort == "playtime":
             if a.playtime != b.playtime:
                 return a.playtime > b.playtime
+            return a.title.casefold() < b.title.casefold()
+        if o._sort in ("rating_desc", "rating_asc"):
+            ra, rb = m.rating_of(a.game_id), m.rating_of(b.game_id)
+            if (ra is None) != (rb is None):
+                return ra is not None  # Unrated always sorts last in both directions
+            if ra is not None and ra != rb:
+                return ra > rb if o._sort == "rating_desc" else ra < rb
             return a.title.casefold() < b.title.casefold()
         if a.last_played != b.last_played:
             return a.last_played > b.last_played

@@ -22,6 +22,8 @@ Item {
     readonly property var sortOptions: [
         { value: "recent", text: "Recently Played" },
         { value: "playtime", text: "Most Played" },
+        { value: "rating_desc", text: "Highest Rated" },
+        { value: "rating_asc", text: "Lowest Rated" },
         { value: "az", text: "Name" },
         { value: "launcher", text: "Launcher" },
         { value: "added", text: "Recently Added" },

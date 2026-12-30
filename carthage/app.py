@@ -91,7 +91,8 @@ def _come_forward(server, root):
         server.nextPendingConnection().deleteLater()
     if root.visibility() == root.Visibility.Minimized:
         root.showNormal()
-    root.show()
+    if not root.isVisible():
+        root.show()
     root.raise_()
     root.requestActivate()
 
