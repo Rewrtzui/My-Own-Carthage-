@@ -10,6 +10,14 @@ user needs to know. Newest version first.
 NOTES = {
     # A version's notes can also be Markdown as written: "## Section" headings with "- " items
     # (the GitHub release as is; the window shows one step per section).
+    "0.4.5": [
+        {"kind": "new", "icon": "chronometer", "title": "Activity History",
+         "text": "Open Activity in the Library sidebar to see your recent play sessions, star ratings, and replayability changes grouped by day, filter by type, and jump straight to any game."},
+        {"kind": "new", "icon": "configure", "title": "Restore Hidden Games",
+         "text": "Hidden games now appear in Settings → System with individual Show buttons and a Show All option so nothing gets lost."},
+        {"kind": "fixed", "text": "Added reset (×) controls for star ratings and replayability back to their unrated state while keeping the full history in your activity log."},
+        {"kind": "fixed", "text": "Updated in-app repository links and README for this fork and added automated unit-test runs to the Windows and Linux release workflows."},
+    ],
     "0.4.4": [
         {"kind": "new", "icon": "starred", "title": "Game Ratings & Replayability",
          "text": "Rate any game 0.0–5.0 stars (half-stars) with a compact click-or-drag Low/Normal/High replayability slider in the game view, and sort your library by Highest or Lowest Rated."},

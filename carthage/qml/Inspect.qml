@@ -435,12 +435,14 @@ GameView {
                 // Mentioning ratingsRev re-evaluates whenever any rating changes.
                 value: Backend.ratingsRev >= 0 && inspect.game.gameId ? Backend.ratingOf(inspect.game.gameId) : -1
                 onRated: (v) => Backend.setRating(inspect.game.gameId, v)
+                onCleared: Backend.clearRating(inspect.game.gameId)
             }
             ReplayabilityControl {
                 id: replayControl
                 objectName: "inspectReplayability"
                 value: Backend.ratingsRev >= 0 && inspect.game.gameId ? Backend.replayabilityOf(inspect.game.gameId) : ""
                 onPicked: (v) => Backend.setReplayability(inspect.game.gameId, v)
+                onCleared: Backend.clearReplayability(inspect.game.gameId)
                 Binding {
                     target: Backend
                     property: "deferRatingSort"

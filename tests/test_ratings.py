@@ -185,6 +185,114 @@ class RatingsAndActivityTests(unittest.TestCase):
         # Re-sorts cleanly once Inspect closes
         self.assertEqual([backend.games.idAt(i) for i in range(3)], ["g_c", "g_a", "g_b"])
 
+    def test_reset_rating_and_replayability_preserves_activity_history(self):
+        with tempfile.TemporaryDirectory() as td:
+            cfg = Path(td)
+            rl = RatingLog(enabled=True, config_dir=cfg)
+            self.assertFalse(rl.clear_rating("g1", title="Game 1"))
+            self.assertFalse(rl.clear_replayability("g1", title="Game 1"))
+
+            rl.set_rating("g1", 0.0, title="Game 1")
+            rl.set_replayability("g1", "high", title="Game 1")
+            # Clear rating (0.0 -> None): replayability stays intact
+            self.assertTrue(rl.clear_rating("g1", title="Game 1"))
+            self.assertFalse(rl.clear_rating("g1", title="Game 1"))  # no-op once unrated
+            self.assertIsNone(rl.rating_of("g1"))
+            self.assertEqual(rl.replayability_of("g1"), "high")
+
+            # Clear replayability (high -> ""): entry cleaned up from ratings.json
+            self.assertTrue(rl.clear_replayability("g1", title="Game 1"))
+            self.assertFalse(rl.clear_replayability("g1", title="Game 1"))
+            self.assertEqual(rl.replayability_of("g1"), "")
+
+            reloaded = RatingLog(enabled=True, config_dir=cfg)
+            self.assertIsNone(reloaded.rating_of("g1"))
+            self.assertEqual(reloaded.replayability_of("g1"), "")
+            saved = json.loads((cfg / "ratings.json").read_text(encoding="utf-8"))
+            self.assertEqual(saved, {})
+
+            # Activity log preserved all 4 transitions immutably
+            ev = reloaded.recent_activity()
+            self.assertEqual(len(ev), 4)
+            self.assertEqual((ev[0]["type"], ev[0]["from"], ev[0]["to"]), ("replayability", "high", ""))
+            self.assertEqual((ev[1]["type"], ev[1]["from"], ev[1]["to"]), ("rating", 0.0, None))
+            self.assertEqual((ev[2]["type"], ev[2]["from"], ev[2]["to"]), ("replayability", "", "high"))
+            self.assertEqual((ev[3]["type"], ev[3]["from"], ev[3]["to"]), ("rating", None, 0.0))
+
+    def test_hidden_games_recovery_and_unhide_all(self):
+        from carthage.backend import Backend
+
+        QCoreApplication.instance() or QCoreApplication([])
+        games = [
+            Game("g_z", "Zelda", "steam", "1"),
+            Game("g_a", "Asteroids", "lutris", "2"),
+            Game("g_m", "Metroid", "heroic", "3"),
+        ]
+        backend = Backend(games=games)
+        signals = []
+        backend.hiddenGamesChanged.connect(lambda: signals.append(len(backend.hiddenGames)))
+
+        self.assertEqual(backend.hiddenGames, [])
+        backend.setHidden("g_z", True)
+        backend.setHidden("g_a", True)
+        self.assertEqual([g["id"] for g in backend.hiddenGames], ["g_a", "g_z"])
+        self.assertEqual(backend.hiddenGames[0]["title"], "Asteroids")
+        self.assertEqual(backend.hiddenGames[0]["source"], "LUTRIS")
+        self.assertEqual(backend.games.count, 1)
+
+        backend.setHidden("g_a", False)
+        self.assertEqual([g["id"] for g in backend.hiddenGames], ["g_z"])
+        self.assertEqual(backend.games.count, 2)
+
+        backend.unhideAll()
+        self.assertEqual(backend.hiddenGames, [])
+        self.assertEqual(backend.games.count, 3)
+        self.assertEqual(signals, [1, 2, 1, 0])
+
+    def test_backend_recent_activity_filtering_and_signals(self):
+        from carthage.backend import Backend
+
+        QCoreApplication.instance() or QCoreApplication([])
+        games = [
+            Game("g_1", "Hollow Knight", "steam", "1"),
+            Game("g_2", "Hades", "steam", "2"),
+        ]
+        backend = Backend(games=games)
+        revs = []
+        backend.activityChanged.connect(lambda: revs.append(backend.activityRev))
+
+        self.assertEqual(backend.recentActivity("all", 50), [])
+        backend.setRating("g_1", 4.5)
+        backend.setReplayability("g_1", "high")
+        backend.clearRating("g_1")
+        backend._record_play_activity("g_2", 1800)
+        # Sub-30s sessions are ignored and do not emit activityChanged
+        before_short = backend.activityRev
+        backend._record_play_activity("g_2", 10)
+        self.assertEqual(backend.activityRev, before_short)
+
+        all_ev = backend.recentActivity("all", 50)
+        self.assertEqual([e["type"] for e in all_ev], ["play", "rating", "replayability", "rating"])
+        self.assertEqual(all_ev[0]["title"], "Hades")
+        self.assertTrue(all_ev[0]["inLibrary"])
+
+        play_ev = backend.recentActivity("play", 50)
+        self.assertEqual(len(play_ev), 1)
+        self.assertEqual(play_ev[0]["seconds"], 1800)
+
+        rating_ev = backend.recentActivity("rating", 50)
+        self.assertEqual([e["type"] for e in rating_ev], ["rating", "replayability", "rating"])
+        self.assertIsNone(rating_ev[0]["to"])
+
+        # Hiding a game marks its activity rows as not inLibrary; removed games fall back to stored title
+        backend.setHidden("g_2", True)
+        self.assertFalse(backend.recentActivity("play", 50)[0]["inLibrary"])
+        backend._rating_log.record_play("removed_99", 900, title="Old Game")
+        newest = backend.recentActivity("play", 50)[0]
+        self.assertEqual(newest["title"], "Old Game")
+        self.assertFalse(newest["inLibrary"])
+        self.assertGreaterEqual(len(revs), 5)
+
 
 if __name__ == "__main__":
     unittest.main()

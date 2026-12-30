@@ -71,9 +71,11 @@ class Backend(QObject):
 
         self._rating_log = RatingLog(enabled=not fake)
         self._ratings_rev = 0
+        self._activity_rev = 0
         self._defer_rating_sort = False
         self._rating_sort_dirty = False
         self._library.rating_log = self._rating_log
+        self._library.modelReset.connect(self.hiddenGamesChanged)
         if not fake:
             from .playtime import PlayLog
 
@@ -350,6 +352,7 @@ class Backend(QObject):
         self._sessions.set_related(st.get("related"))
         self._bump_headers()
         self.headersChanged.emit()
+        self.hiddenGamesChanged.emit()
 
     def _apply_favorites(self):
         self._favorites_list.set_list(self._settings.get("favorites"))
@@ -605,10 +608,42 @@ class Backend(QObject):
         self._apply_favorites()
 
     ratingsChanged = Signal()
+    activityChanged = Signal()
 
     @Property(int, notify=ratingsChanged)
     def ratingsRev(self):
         return self._ratings_rev
+
+    @Property(int, notify=activityChanged)
+    def activityRev(self):
+        return self._activity_rev
+
+    def _bump_activity(self):
+        self._activity_rev += 1
+        self.activityChanged.emit()
+
+    @Slot(str, int, result="QVariantList")
+    def recentActivity(self, kind="all", limit=200):
+        """Recent play sessions and rating/replayability changes (newest first)."""
+        limit = max(1, min(int(limit), 1000))
+        fetch_limit = limit if kind == "all" else max(limit * 5, 1000)
+        events = self._rating_log.recent_activity(limit=fetch_limit)
+        out = []
+        for ev in events:
+            ev_type = ev.get("type", "")
+            if kind == "play" and ev_type != "play":
+                continue
+            if kind == "rating" and ev_type not in ("rating", "replayability"):
+                continue
+            gid = ev.get("game_id", "")
+            g = self._library.game(gid) if gid else None
+            entry = dict(ev)
+            entry["title"] = g.title if g else (ev.get("title") or gid)
+            entry["inLibrary"] = bool(g and gid not in self._library._hidden)
+            out.append(entry)
+            if len(out) >= limit:
+                break
+        return out
 
     def _get_defer_rating_sort(self):
         return self._defer_rating_sort
@@ -639,16 +674,27 @@ class Backend(QObject):
         g = self._library.game(game_id)
         title = g.title if g else ""
         if self._rating_log.set_rating(game_id, value, title=title):
-            self._ratings_rev += 1
-            in_rating_sort = self._tray.sortMode in ("rating_desc", "rating_asc")
-            if in_rating_sort and self._defer_rating_sort:
-                self._rating_sort_dirty = True
-            else:
-                self._library.notify_rating(game_id)
-                if in_rating_sort:
-                    self._tray.invalidate()
-                    self._tray.sort(0)
-            self.ratingsChanged.emit()
+            self._after_rating_change(game_id)
+
+    @Slot(str)
+    def clearRating(self, game_id):
+        g = self._library.game(game_id)
+        title = g.title if g else ""
+        if self._rating_log.clear_rating(game_id, title=title):
+            self._after_rating_change(game_id)
+
+    def _after_rating_change(self, game_id):
+        self._ratings_rev += 1
+        in_rating_sort = self._tray.sortMode in ("rating_desc", "rating_asc")
+        if in_rating_sort and self._defer_rating_sort:
+            self._rating_sort_dirty = True
+        else:
+            self._library.notify_rating(game_id)
+            if in_rating_sort:
+                self._tray.invalidate()
+                self._tray.sort(0)
+        self.ratingsChanged.emit()
+        self._bump_activity()
 
     @Slot(str, result=str)
     def replayabilityOf(self, game_id):
@@ -662,10 +708,21 @@ class Backend(QObject):
         if self._rating_log.set_replayability(game_id, value, title=title):
             self._ratings_rev += 1
             self.ratingsChanged.emit()
+            self._bump_activity()
+
+    @Slot(str)
+    def clearReplayability(self, game_id):
+        g = self._library.game(game_id)
+        title = g.title if g else ""
+        if self._rating_log.clear_replayability(game_id, title=title):
+            self._ratings_rev += 1
+            self.ratingsChanged.emit()
+            self._bump_activity()
 
     def _record_play_activity(self, game_id, seconds):
         g = self._library.game(game_id)
-        self._rating_log.record_play(game_id, seconds, title=g.title if g else "")
+        if self._rating_log.record_play(game_id, seconds, title=g.title if g else ""):
+            self._bump_activity()
 
     @Property(QObject, constant=True)
     def store(self):
@@ -940,11 +997,40 @@ class Backend(QObject):
         self._settings.set("sortMode", self._tray.sortMode)
         self._settings.set("filterMode", self._tray.filterMode)
 
+    hiddenGamesChanged = Signal()
+
+    @Property("QVariantList", notify=hiddenGamesChanged)
+    def hiddenGames(self):
+        """Hidden games sorted alphabetically for Settings → System."""
+        out = []
+        for gid in self._library._hidden:
+            g = self._library.game(gid)
+            out.append({
+                "id": gid,
+                "title": g.title if g else gid,
+                "source": self._library.source_name(g.source) if g else "",
+            })
+        out.sort(key=lambda item: item["title"].lower())
+        return out
+
     @Slot(str, bool)
     def setHidden(self, game_id, hidden):
         self._library.set_hidden(game_id, hidden)
         if not self._fake:
             self._settings.set("hidden", sorted(self._library._hidden))
+        self.hiddenGamesChanged.emit()
+        self._bump_activity()
+
+    @Slot()
+    def unhideAll(self):
+        if not self._library._hidden:
+            return
+        for gid in list(self._library._hidden):
+            self._library.set_hidden(gid, False)
+        if not self._fake:
+            self._settings.set("hidden", [])
+        self.hiddenGamesChanged.emit()
+        self._bump_activity()
 
     @Slot(str, str)
     def rename(self, game_id, title):

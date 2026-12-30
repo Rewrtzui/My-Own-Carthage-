@@ -773,6 +773,71 @@ Column {
                     onClicked: sc.appRoot.confirmResetSettings()
                 }
             }
+            Column {
+                id: hiddenSection
+                objectName: "hiddenGamesSection"
+                visible: Backend.hiddenGames.length > 0
+                width: parent.width
+                spacing: Ui.gapS
+                Item {
+                    width: parent.width
+                    height: 28
+                    Text {
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: "Hidden Games  ·  " + Backend.hiddenGames.length
+                        color: sc.pal.panelText
+                        font.family: Ui.fontText
+                        font.weight: Font.Bold
+                        font.pixelSize: Ui.textBody
+                    }
+                    CButton {
+                        visible: Backend.hiddenGames.length > 1
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        height: 28
+                        text: "Show All"
+                        onClicked: {
+                            Backend.unhideAll()
+                            sc.appRoot.notify("All hidden games restored.")
+                        }
+                    }
+                }
+                Repeater {
+                    model: Backend.hiddenGames
+                    delegate: Rectangle {
+                        required property var modelData
+                        width: hiddenSection.width
+                        height: 38
+                        radius: Ui.radiusSmall
+                        color: sc.pal.panelHover
+                        Text {
+                            anchors.left: parent.left
+                            anchors.leftMargin: Ui.gapM
+                            anchors.right: unhideBtn.left
+                            anchors.rightMargin: Ui.gapS
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: modelData.title + (modelData.source ? "  ·  " + modelData.source : "")
+                            elide: Text.ElideRight
+                            color: sc.pal.panelText
+                            font.family: Ui.fontText
+                            font.pixelSize: Ui.textBody
+                        }
+                        CButton {
+                            id: unhideBtn
+                            anchors.right: parent.right
+                            anchors.rightMargin: 5
+                            anchors.verticalCenter: parent.verticalCenter
+                            height: 28
+                            text: "Show"
+                            onClicked: {
+                                Backend.setHidden(modelData.id, false)
+                                sc.appRoot.notify(modelData.title + " restored.")
+                            }
+                        }
+                    }
+                }
+            }
             CSwitch {
                 width: parent.width
                 text: "Discord Rich Presence"
@@ -828,13 +893,13 @@ Column {
                          : Backend.updater.state === "ready" ? "  ·  " + Backend.updater.latest + " is ready"
                          : Backend.updater.available ? "  ·  Version " + Backend.updater.latest + " is out"
                          : Backend.updater.latest ? "  ·  Up to date" : "")
-                      + "<br><a href=\"whatsnew:\">What's new</a>  ·  <a href=\"https://github.com/lopiksaa/carthage/releases\">All release notes</a>"
+                      + "<br><a href=\"whatsnew:\">What's new</a>  ·  <a href=\"https://github.com/Rewrtzui/My-Own-Carthage-/releases\">All release notes</a>"
             }
             Note {
                 text: "Built using Claude. Carthage is free software under the "
                       + "<a href=\"https://www.gnu.org/licenses/gpl-3.0.html\">GNU GPL v3</a>: "
-                      + "<a href=\"https://github.com/lopiksaa/carthage\">source code</a>  ·  "
-                      + "<a href=\"https://github.com/lopiksaa/carthage/blob/main/THIRD_PARTY_NOTICES.md\">third-party notices</a>"
+                      + "<a href=\"https://github.com/Rewrtzui/My-Own-Carthage-\">source code</a>  ·  "
+                      + "<a href=\"https://github.com/Rewrtzui/My-Own-Carthage-/blob/main/THIRD_PARTY_NOTICES.md\">third-party notices</a>"
             }
         }
     }

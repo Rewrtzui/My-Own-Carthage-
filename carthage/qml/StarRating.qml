@@ -13,13 +13,14 @@ Row {
     property color emptyColor: Qt.rgba(1, 1, 1, 0.28)
 
     signal rated(real newValue)
+    signal cleared()
 
     property real _hoverValue: -1
     readonly property real shown: _hoverValue >= 0 ? _hoverValue : value
 
     spacing: 4
 
-    // Explicit "0" chip so 0.0 / 5 is reachable in one click without overloading clear/unrated.
+    // Explicit "0" chip so 0.0 / 5 is reachable in one click without overloading reset/unrated.
     Rectangle {
         id: zeroBtn
         anchors.verticalCenter: parent.verticalCenter
@@ -27,7 +28,7 @@ Row {
         height: 24
         radius: 6
         color: control.shown === 0 ? Qt.rgba(0.95, 0.77, 0.32, 0.28)
-             : zeroHover.hovered ? Ui.scrimControlHover : Ui.scrimControl
+             : zeroMouse.containsMouse ? Ui.scrimControlHover : Ui.scrimControl
         border.width: control.value === 0 ? 1 : 0
         border.color: control.filledColor
         Text {
@@ -38,15 +39,16 @@ Row {
             font.weight: Font.Bold
             font.pixelSize: Ui.textCaption
         }
-        HoverHandler {
-            id: zeroHover
+        MouseArea {
+            id: zeroMouse
+            anchors.fill: parent
+            hoverEnabled: true
             cursorShape: Qt.PointingHandCursor
-            onHoveredChanged: control._hoverValue = hovered ? 0.0 : -1
+            onEntered: control._hoverValue = 0.0
+            onExited: control._hoverValue = -1
+            onClicked: control.rated(0.0)
         }
-        TapHandler {
-            onTapped: control.rated(0.0)
-        }
-        QQC2.ToolTip.visible: zeroHover.hovered
+        QQC2.ToolTip.visible: zeroMouse.containsMouse
         QQC2.ToolTip.text: "Rate 0 / 5"
         QQC2.ToolTip.delay: 300
     }
@@ -120,5 +122,34 @@ Row {
         font.family: Ui.fontText
         font.weight: Font.DemiBold
         font.pixelSize: Ui.textBody
+    }
+
+    Rectangle {
+        id: resetBtn
+        objectName: "ratingResetBtn"
+        visible: control.value >= 0
+        anchors.verticalCenter: parent.verticalCenter
+        width: 20
+        height: 20
+        radius: 6
+        color: resetMouse.containsMouse ? Ui.scrimControlHover : "transparent"
+        Text {
+            anchors.centerIn: parent
+            text: "×"
+            color: resetMouse.containsMouse ? Ui.onScrim : Ui.onScrimFaint
+            font.family: Ui.fontText
+            font.weight: Font.Bold
+            font.pixelSize: Ui.textBody
+        }
+        MouseArea {
+            id: resetMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: control.cleared()
+        }
+        QQC2.ToolTip.visible: resetMouse.containsMouse
+        QQC2.ToolTip.text: "Reset rating"
+        QQC2.ToolTip.delay: 300
     }
 }

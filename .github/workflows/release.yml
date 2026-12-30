@@ -23,6 +23,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install "PySide6==6.12.*" pillow numpy psutil pyinstaller
 
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
       # The app folder (dist/Carthage) and the installer (dist/Carthage-<version>-setup.exe).
       # Inno Setup 6 comes with GitHub's Windows runners.
       - name: Build
@@ -61,6 +64,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libxcb-cursor0 libxcb-icccm4 libxcb-util1 libxcb-image0 \
               libxcb-keysyms1 libxcb-render-util0 libxcb-shape0 libxcb-xkb1 libxkbcommon-x11-0
+
+      - name: Run unit tests
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python -m unittest discover -s tests -v
 
       # dist/Carthage-<version>-x86_64.AppImage and dist/Carthage-<version>-linux.tar.gz
       - name: Build

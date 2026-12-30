@@ -12,6 +12,7 @@ Rectangle {
     property bool editing: false
 
     signal picked(string newValue)
+    signal cleared()
 
     readonly property var keys: ["low", "normal", "high"]
     readonly property var labels: ["Low", "Normal", "High"]
@@ -29,7 +30,7 @@ Rectangle {
 
     readonly property real padX: 12
     readonly property real sliderW: 168
-    readonly property real collapsedW: Math.max(72, decidedRow.implicitWidth + 22)
+    readonly property real collapsedW: Math.max(72, decidedRow.implicitWidth + (valueIndex >= 0 ? 38 : 22))
 
     height: 30
     width: editing ? sliderW : collapsedW
@@ -47,7 +48,9 @@ Rectangle {
     // Collapsed view: shows ONLY the decided value (or "Replayability" if not yet set).
     Row {
         id: decidedRow
-        anchors.centerIn: parent
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.horizontalCenterOffset: control.valueIndex >= 0 ? -9 : 0
         visible: !control.editing
         spacing: 6
 
@@ -199,7 +202,40 @@ Rectangle {
         onCanceled: control.editing = false
     }
 
-    QQC2.ToolTip.visible: pointer.containsMouse && !control.editing
+    // Sibling reset button above pointer MouseArea (visible only when decided & collapsed).
+    Rectangle {
+        id: repResetBtn
+        objectName: "replayabilityResetBtn"
+        visible: !control.editing && control.valueIndex >= 0
+        z: 2
+        anchors.right: parent.right
+        anchors.rightMargin: 4
+        anchors.verticalCenter: parent.verticalCenter
+        width: 18
+        height: 18
+        radius: 5
+        color: repResetMouse.containsMouse ? Ui.scrimControlHover : "transparent"
+        Text {
+            anchors.centerIn: parent
+            text: "×"
+            color: repResetMouse.containsMouse ? Ui.onScrim : Ui.onScrimFaint
+            font.family: Ui.fontText
+            font.weight: Font.Bold
+            font.pixelSize: Ui.textBody
+        }
+        MouseArea {
+            id: repResetMouse
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: control.cleared()
+        }
+        QQC2.ToolTip.visible: repResetMouse.containsMouse
+        QQC2.ToolTip.text: "Reset replayability"
+        QQC2.ToolTip.delay: 300
+    }
+
+    QQC2.ToolTip.visible: pointer.containsMouse && !repResetMouse.containsMouse && !control.editing
     QQC2.ToolTip.text: control.valueIndex >= 0
         ? "Replayability: " + control.labels[control.valueIndex] + " · Click or drag to change"
         : "Set replayability (Low · Normal · High)"

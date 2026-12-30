@@ -208,6 +208,7 @@ Item {
                 count: Backend.playNext.count + Backend.playNextStore.length
             }
             Entry { text: "Favorites"; iconName: "starred"; target: "library:favorites"; count: Backend.favoritesList.count }
+            Entry { text: "Activity"; iconName: "chronometer"; target: "library:activity" }
             Repeater {
                 model: Backend.lists
                 delegate: Entry {

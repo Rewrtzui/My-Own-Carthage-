@@ -7,7 +7,7 @@ Item {
     id: app
     objectName: "app"
     // The main pieces by name, for the test harness (tools/harness/Commands.qml).
-    readonly property var parts: ({ sidebar: sidebar, searchPage: searchPage, settingsPage: settingsPage, addGameDialog: addGameDialog, artPicker: artPicker, autoScroll: autoScroll, colorPicker: colorPicker, confirm: confirm, cropEditor: cropEditor, dock: dock, feedbackDialog: feedbackDialog, feedbackPrompt: feedbackPrompt, header: header, headerPicker: headerPicker, inspect: inspect, mediaViewer: mediaViewer, processPicker: processPicker, firstRun: firstRun, tour: tour, slotPanel: slotPanel, sounds: sounds, storePage: storePage, storeView: storeView, textPrompt: textPrompt, tray: tray, whatsNew: whatsNew })
+    readonly property var parts: ({ sidebar: sidebar, searchPage: searchPage, settingsPage: settingsPage, activityPage: activityPage, addGameDialog: addGameDialog, artPicker: artPicker, autoScroll: autoScroll, colorPicker: colorPicker, confirm: confirm, cropEditor: cropEditor, dock: dock, feedbackDialog: feedbackDialog, feedbackPrompt: feedbackPrompt, header: header, headerPicker: headerPicker, inspect: inspect, mediaViewer: mediaViewer, processPicker: processPicker, firstRun: firstRun, tour: tour, slotPanel: slotPanel, sounds: sounds, storePage: storePage, storeView: storeView, textPrompt: textPrompt, tray: tray, whatsNew: whatsNew })
 
     readonly property var pal: Backend.theme.p
     // The desktop's animation-speed factor (KDE setting on Linux; 1 elsewhere); 0 = instant.
@@ -44,6 +44,7 @@ Item {
     readonly property Flickable scroller: libraryGrid ? tray
         : page === "library:playnext" ? playNextPage
         : page === "library:favorites" ? favoritesPage
+        : page === "library:activity" ? activityPage.scroller
         : customListShown ? customListPage
         : page === "store:discover" ? storeView.scroller
         : page === "store:deals" ? dealsPage
@@ -79,6 +80,7 @@ Item {
             return l ? l.text : "Library"
         }
         return ({ "library:all": "All Games", "library:playnext": "Play Next", "library:favorites": "Favorites",
+                  "library:activity": "Activity",
                   "store:discover": "Discover", "store:deals": "Deals", "store:free": "Free Now",
                   "store:genres": "Genres", "store:wishlist": "Wishlist", "search": "Search",
                   "settings": "Settings" })[page] || ""
@@ -112,6 +114,7 @@ Item {
         else if (p === "store:discover") storeView.backToStore()
         if (p === "store:wishlist") loadWishlist()  // fresh each visit (prices change)
         if (p === "search") Qt.callLater(() => header.searchField.forceActiveFocus())
+        else if (p === "library:activity") Qt.callLater(() => activityPage.forceActiveFocus())
         else if (p.startsWith("library:")) focusTray()
     }
     function navigateBack() {
@@ -843,8 +846,10 @@ Item {
                             }
                         }
                         Row {
-                            // The page grid's left edge; on Settings, the centred panel's.
-                            x: app.page === "settings" ? settingsPage.x : tray.contentLeft
+                            // The page grid's left edge; on Settings/Activity, the centred panel's.
+                            x: app.page === "settings" ? settingsPage.x
+                             : app.page === "library:activity" ? activityPage.x
+                             : tray.contentLeft
                             anchors.bottom: parent.bottom
                             anchors.bottomMargin: 14
                             spacing: Ui.gapM
@@ -1007,6 +1012,22 @@ Item {
                         // A settings window, not a wall: as wide as its list and its 640-px column
                         // need, so the controls end as far from its right edge as they start.
                         width: Math.min(tray.contentRight - tray.contentLeft, settingsPage.naturalWidth)
+                        onCloseRequested: app.navigateBack()
+                    }
+                    ActivityPage {
+                        id: activityPage
+                        visible: app.page === "library:activity"
+                        appRoot: app
+                        anchors.top: pageBar.bottom
+                        anchors.bottom: parent.bottom
+                        x: Math.round((parent.width - width) / 2)
+                        anchors.bottomMargin: Math.max(24, dock.clearance)
+                        width: Math.min(tray.contentRight - tray.contentLeft, activityPage.naturalWidth)
+                        onOpenGame: (gid) => {
+                            if (Backend.games.filterMode !== "all" && Backend.games.rowOf(gid) < 0)
+                                Backend.games.filterMode = "all"
+                            app.showOwned(gid)
+                        }
                         onCloseRequested: app.navigateBack()
                     }
                 }

@@ -37,6 +37,7 @@ class RatingLog:
         self._path = base / "ratings.json"
         self._activity_path = base / "activity.jsonl"
         self._data = {}
+        self._mem_activity = []
         if self._enabled:
             try:
                 raw = json.loads(self._path.read_text(encoding="utf-8"))
@@ -90,6 +91,24 @@ class RatingLog:
         })
         return True
 
+    def clear_rating(self, game_id, title=""):
+        """Reset a game's rating back to unrated (None) while keeping activity history."""
+        cur = self._data.get(game_id)
+        if not game_id or cur is None or cur["rating"] is None:
+            return False
+        old_r = cur["rating"]
+        now = int(time.time())
+        if cur["replayability"]:
+            self._data[game_id] = {"rating": None, "replayability": cur["replayability"], "updated_at": now}
+        else:
+            del self._data[game_id]
+        self._save()
+        self._append_activity({
+            "t": now, "type": "rating", "game_id": game_id, "title": title,
+            "from": old_r, "to": None,
+        })
+        return True
+
     def set_replayability(self, game_id, value, title=""):
         """Set a game's replayability ('low' | 'normal' | 'high') and append a history event if changed."""
         if not game_id or value not in REPLAYABILITY_VALUES:
@@ -105,6 +124,24 @@ class RatingLog:
         self._append_activity({
             "t": now, "type": "replayability", "game_id": game_id, "title": title,
             "from": old_rep, "to": value,
+        })
+        return True
+
+    def clear_replayability(self, game_id, title=""):
+        """Reset a game's replayability back to unset ('') while keeping activity history."""
+        cur = self._data.get(game_id)
+        if not game_id or cur is None or not cur["replayability"]:
+            return False
+        old_rep = cur["replayability"]
+        now = int(time.time())
+        if cur["rating"] is not None:
+            self._data[game_id] = {"rating": cur["rating"], "replayability": "", "updated_at": now}
+        else:
+            del self._data[game_id]
+        self._save()
+        self._append_activity({
+            "t": now, "type": "replayability", "game_id": game_id, "title": title,
+            "from": old_rep, "to": "",
         })
         return True
 
@@ -127,6 +164,10 @@ class RatingLog:
 
     def recent_activity(self, limit=200):
         """Read the newest activity entries (most recent first) for future Verlauf UI / tests."""
+        if limit <= 0:
+            return []
+        if not self._enabled:
+            return list(reversed(self._mem_activity[-limit:]))
         try:
             lines = self._activity_path.read_text(encoding="utf-8", errors="replace").splitlines()
         except OSError:
@@ -158,6 +199,7 @@ class RatingLog:
 
     def _append_activity(self, event):
         if not self._enabled:
+            self._mem_activity.append(dict(event))
             return
         try:
             self._activity_path.parent.mkdir(parents=True, exist_ok=True)
