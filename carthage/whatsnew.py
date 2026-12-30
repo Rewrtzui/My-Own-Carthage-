@@ -10,6 +10,11 @@ user needs to know. Newest version first.
 NOTES = {
     # A version's notes can also be Markdown as written: "## Section" headings with "- " items
     # (the GitHub release as is; the window shows one step per section).
+    "0.4.6": [
+        {"kind": "fixed", "text": "Fixed two-finger laptop touchpad scrolling across all views (Library, Settings, Activity, Game View, Store) on Wayland and Windows."},
+        {"kind": "fixed", "text": "Star ratings now only change on left click (or left-click drag) instead of reacting to bare cursor hover."},
+        {"kind": "fixed", "text": "Opening a game from Activity now clears an active genre filter if needed, and Linux keyring handling is consistent across PyGObject and ctypes."},
+    ],
     "0.4.5": [
         {"kind": "new", "icon": "chronometer", "title": "Activity History",
          "text": "Open Activity in the Library sidebar to see your recent play sessions, star ratings, and replayability changes grouped by day, filter by type, and jump straight to any game."},
